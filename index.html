@@ -1,0 +1,496 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HCW Herblore gp/xp calculator</title>
+<meta name="description" content="Cheapest gp/xp Herblore potions and a level-to-level shopping plan, using live OSRS Wiki prices from the hardcore worlds GE.">
+<style>
+  :root {
+    --bg: #161616; --text: #e4e2dc; --muted: #8f8c84; --line: #363532; --line2: #262625;
+    --accent: #5f9b65; --loss: #e0705f; --profit: #74c27c; color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  html { background: var(--bg); }
+  body { margin: 0 auto; max-width: 980px; padding: 28px 20px 48px; color: var(--text);
+         font: 15px/1.55 -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  h1 { font-size: 22px; margin: 0 0 2px; font-weight: 650; }
+  h2 { font-size: 17px; margin: 34px 0 10px; padding-bottom: 4px; border-bottom: 1px solid var(--line); font-weight: 650; }
+  h3 { font-size: 15px; margin: 22px 0 4px; font-weight: 650; }
+  p { margin: 0 0 10px; }
+  .muted { color: var(--muted); }
+  .small { font-size: 13px; }
+  .num, td.num { font-variant-numeric: tabular-nums; }
+  a { color: var(--accent); }
+
+  form { margin-top: 18px; }
+  .fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 14px; }
+  @media (max-width: 720px) { .fields { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  label { display: block; font-size: 13px; margin-bottom: 3px; }
+  input[type=text], input[type=number], select {
+    width: 100%; padding: 5px 7px; font: inherit; color: inherit; background: #202020;
+    border: 1px solid #44423e; border-radius: 3px; }
+  input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1px; border-color: var(--accent); }
+  .checks { display: flex; flex-wrap: wrap; gap: 4px 20px; margin-top: 12px; }
+  .checks label { display: inline-flex; align-items: center; gap: 6px; font-size: 15px; margin: 0; cursor: pointer; }
+  .checks input { margin: 0; accent-color: var(--accent); }
+  details { margin-top: 10px; font-size: 14px; }
+  details summary { cursor: pointer; color: var(--muted); }
+  details .fields { margin-top: 8px; }
+  .actions { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; margin-top: 14px; }
+  button { font: inherit; padding: 5px 14px; border-radius: 3px; cursor: pointer;
+           border: 1px solid var(--accent); background: #2f5934; color: #fff; }
+  button.plain { background: #202020; color: var(--text); border-color: #44423e; }
+  #status { font-size: 13px; color: var(--muted); }
+
+  .summary { font-size: 16px; max-width: 760px; }
+  .summary b { font-variant-numeric: tabular-nums; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; font-variant-numeric: tabular-nums; }
+  th, td { padding: 4px 6px; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--line2); }
+  th { font-weight: 600; font-size: 13px; color: var(--muted); border-bottom: 1px solid var(--line); }
+  th.l, td.l { text-align: left; }
+  th[data-k] { cursor: pointer; user-select: none; }
+  th[data-k]:hover, th.sorted { color: var(--text); }
+  th[data-k]::after { content: attr(data-dir); font-size: 9px; margin-left: 2px; }
+  table.items { width: auto; min-width: 520px; margin-top: 6px; }
+  table.items tr.sell td { color: var(--muted); }
+  table.items tr.net td { border-bottom: 0; font-weight: 600; }
+  .wrap { overflow-x: auto; }
+  .loss { color: var(--loss); } .profit { color: var(--profit); }
+  .note { color: #c9a050; font-size: 12px; margin-left: 4px; }
+  tr.dim td { color: #5f5d58; }
+  tr.dim td .note { color: #7a6a48; }
+  footer { margin-top: 40px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 13px; color: var(--muted); }
+  footer p { margin-bottom: 8px; }
+  .err { color: var(--loss); }
+</style>
+</head>
+<body>
+<h1>HCW Herblore gp/xp calculator</h1>
+<p class="muted">Grimy herb + secondary → potion → decant to 4-dose → sell</p>
+
+<form id="form" onsubmit="return false">
+  <div class="fields">
+    <div>
+      <label for="from">Current level or XP</label>
+      <input id="from" type="text" value="40" inputmode="numeric">
+    </div>
+    <div>
+      <label for="to">Target level or XP</label>
+      <input id="to" type="text" value="85" inputmode="numeric">
+      <div class="muted small" id="xpinfo"></div>
+    </div>
+    <div>
+      <label for="pricing">Buy/sell at</label>
+      <select id="pricing">
+        <option value="instant" selected>Instant buy/sell</option>
+        <option value="mid">Mid price</option>
+        <option value="patient">Patient offers</option>
+      </select>
+    </div>
+  </div>
+  <div class="checks">
+    <label><input id="chem" type="checkbox"> Amulet of chemistry</label>
+    <label><input id="pie" type="checkbox"> Boost with botanical pies</label>
+    <label><input id="zclean" type="checkbox"> Zahur cleans herbs (200 gp)</label>
+    <label><input id="zunf" type="checkbox"> Zahur makes unf (50 gp)</label>
+  </div>
+  <details>
+    <summary>More options</summary>
+    <div class="fields">
+      <div>
+        <label for="hours">Average prices over (hours)</label>
+        <input id="hours" type="number" min="1" max="24" value="6">
+      </div>
+      <div>
+        <label for="share">Max % of daily volume</label>
+        <input id="share" type="number" min="1" max="100" value="10">
+      </div>
+      <div>
+        <label for="minvol">Skip potions selling under (/day)</label>
+        <input id="minvol" type="number" min="0" value="500">
+      </div>
+      <div>
+        <label for="mix">Potions per hour</label>
+        <input id="mix" type="number" min="100" value="2400">
+      </div>
+    </div>
+  </details>
+  <div class="actions">
+    <button id="calc" type="submit">Calculate</button>
+    <button id="refresh" type="button" class="plain">Reload prices</button>
+    <span id="status"></span>
+  </div>
+</form>
+
+<section id="planPanel" hidden>
+  <h2>Cost</h2>
+  <p class="summary" id="totals"></p>
+  <div id="steps"></div>
+</section>
+
+<section id="marketPanel" hidden>
+  <h2>All potions</h2>
+  <p class="muted small">Click a column to sort. Negative gp/xp = profit. Greyed out = locked or low volume.</p>
+  <div class="wrap">
+    <table>
+      <thead><tr>
+        <th></th><th class="l" data-k="name">Potion</th><th data-k="level">Level</th><th data-k="xp">XP</th>
+        <th data-k="cost">Cost</th><th data-k="revenue">Sells for</th><th data-k="profit">Profit</th>
+        <th data-k="gpxp">gp/xp</th><th data-k="vol4">Sold/day</th><th data-k="xpday">XP/day cap</th>
+      </tr></thead>
+      <tbody id="market"></tbody>
+    </table>
+  </div>
+</section>
+
+<footer>
+  <p>XP includes cleaning unless Zahur (Nardah) cleans. Chemistry ≈ 1 amulet per 100 potions. Pies are only used when cheaper.</p>
+  <p>Prices: <a href="https://prices.runescape.wiki/osrs-hc" target="_blank" rel="noopener">OSRS Wiki</a>. Not affiliated with Jagex.</p>
+</footer>
+
+<script>
+"use strict";
+const API = "https://prices.runescape.wiki/api/v2";
+const CACHE_MS = 10 * 60 * 1000;
+const GAME = "osrs-hc";   // hardcore worlds GE (no tax)
+const CHEM_PROC = 0.05, CHEM_CHARGES = 5;
+const ZAHUR_CLEAN = 200, ZAHUR_UNF = 50;
+const PIE_BOOST = 4, PIE_BITES = 2;
+const VIAL_W = "Vial of water", VIAL = "Vial", AMULET = "Amulet of chemistry", PIE = "Botanical pie";
+
+// Grimy herb -> [cleaning level, cleaning xp]
+const HERBS = {
+  "Grimy guam leaf": [3, 2.5], "Grimy marrentill": [5, 3.8], "Grimy tarromin": [11, 5.0],
+  "Grimy harralander": [20, 6.3], "Grimy ranarr weed": [25, 7.5], "Grimy toadflax": [30, 8.0],
+  "Grimy irit leaf": [40, 8.8], "Grimy avantoe": [48, 10.0], "Grimy kwuarm": [54, 11.3],
+  "Grimy huasca": [58, 11.8], "Grimy snapdragon": [59, 11.8], "Grimy cadantine": [65, 12.5],
+  "Grimy lantadyme": [67, 13.1], "Grimy dwarf weed": [70, 13.8], "Grimy torstol": [75, 15.0],
+};
+// [potion, level, xp, grimy herb, secondary]
+const RECIPES = [
+  ["Attack potion", 3, 25.0, "Grimy guam leaf", "Eye of newt"],
+  ["Antipoison", 5, 37.5, "Grimy marrentill", "Unicorn horn dust"],
+  ["Strength potion", 12, 50.0, "Grimy tarromin", "Limpwurt root"],
+  ["Restore potion", 22, 62.5, "Grimy harralander", "Red spiders' eggs"],
+  ["Energy potion", 26, 67.5, "Grimy harralander", "Chocolate dust"],
+  ["Defence potion", 30, 75.0, "Grimy ranarr weed", "White berries"],
+  ["Agility potion", 34, 80.0, "Grimy toadflax", "Toad's legs"],
+  ["Combat potion", 36, 84.0, "Grimy harralander", "Goat horn dust"],
+  ["Prayer potion", 38, 87.5, "Grimy ranarr weed", "Snape grass"],
+  ["Super attack", 45, 100.0, "Grimy irit leaf", "Eye of newt"],
+  ["Superantipoison", 48, 106.3, "Grimy irit leaf", "Unicorn horn dust"],
+  ["Fishing potion", 50, 112.5, "Grimy avantoe", "Snape grass"],
+  ["Super energy", 52, 117.5, "Grimy avantoe", "Mort myre fungus"],
+  ["Hunter potion", 53, 120.0, "Grimy avantoe", "Kebbit teeth dust"],
+  ["Goading potion", 54, 132.0, "Grimy harralander", "Aldarium"],
+  ["Super strength", 55, 125.0, "Grimy kwuarm", "Limpwurt root"],
+  ["Super restore", 63, 142.5, "Grimy snapdragon", "Red spiders' eggs"],
+  ["Super defence", 66, 150.0, "Grimy cadantine", "White berries"],
+  ["Antifire potion", 69, 157.5, "Grimy lantadyme", "Dragon scale dust"],
+  ["Ranging potion", 72, 162.5, "Grimy dwarf weed", "Wine of zamorak"],
+  ["Magic potion", 76, 172.5, "Grimy lantadyme", "Potato cactus"],
+  ["Zamorak brew", 78, 175.0, "Grimy torstol", "Jangerberries"],
+  ["Prayer regeneration potion", 80, 162.5, "Grimy huasca", "Aldarium"],
+  ["Saradomin brew", 81, 180.0, "Grimy toadflax", "Crushed nest"],
+  ["Ancient brew", 85, 190.0, "Grimy dwarf weed", "Nihil dust"],
+  ["Menaphite remedy", 88, 200.0, "Grimy dwarf weed", "Lily of the sands"],
+];
+
+// ---------------------------------------------------------------- XP table
+const XP_TABLE = [0];
+{ let pts = 0; XP_TABLE.push(0);
+  for (let l = 1; l < 99; l++) { pts += Math.floor(l + 300 * Math.pow(2, l / 7)); XP_TABLE.push(Math.floor(pts / 4)); } }
+const MAX_XP = 200_000_000;
+const levelFor = xp => { let lv = 1; for (let l = 1; l <= 99; l++) if (xp >= XP_TABLE[l]) lv = l; return lv; };
+function parsePoint(text) {
+  let t = String(text).trim().toLowerCase().replace(/[,_\s]/g, "");
+  if (t.endsWith("xp")) return Math.floor(parseFloat(t));
+  if (t.endsWith("k")) return Math.floor(parseFloat(t) * 1e3);
+  if (t.endsWith("m")) return Math.floor(parseFloat(t) * 1e6);
+  if (t.endsWith("l")) t = t.slice(0, -1);
+  const n = parseFloat(t);
+  if (!isFinite(n)) throw new Error(`"${text}" isn't a number`);
+  if (n > 99) return Math.floor(n);
+  const lvl = Math.floor(n);
+  if (lvl < 1) throw new Error("Level must be 1-99");
+  return XP_TABLE[lvl];
+}
+
+// ---------------------------------------------------------------- data
+const cache = {};   // game -> {time, mapping, series: {id: json}}
+async function getJSON(url) {
+  for (let i = 0; i < 3; i++) {
+    try { const r = await fetch(url); if (r.ok) return await r.json(); } catch (e) {}
+    await new Promise(r => setTimeout(r, 600 * (i + 1)));
+  }
+  throw new Error("Couldn't reach the OSRS Wiki price API: " + url);
+}
+async function loadGame(game, force) {
+  const c = cache[game];
+  if (c && !force && Date.now() - c.time < CACHE_MS) return c;
+  const needed = new Set([VIAL_W, VIAL, AMULET, PIE]);
+  RECIPES.forEach(r => { needed.add(r[3]); needed.add(r[4]); needed.add(r[0] + "(4)"); });
+  setStatus("Loading item list…");
+  const mapping = await getJSON(`${API}/${game}/mapping`);
+  const ids = {};
+  mapping.forEach(m => ids[m.name.toLowerCase()] = m.id);
+  const names = [...needed];
+  const series = {};
+  let done = 0;
+  const queue = names.slice();
+  async function worker() {
+    while (queue.length) {
+      const name = queue.shift(), id = ids[name.toLowerCase()];
+      if (id != null) series[name] = await getJSON(`${API}/${game}/timeseries?lookback=24h&id=${id}`);
+      setStatus(`Loading prices… ${++done}/${names.length}`);
+    }
+  }
+  await Promise.all(Array.from({ length: 6 }, worker));
+  return cache[game] = { time: Date.now(), series };
+}
+
+function vwAvg(rows, pk, vk) {
+  const pts = rows.filter(r => r[pk]).map(r => [r[pk], r[vk] || 0]);
+  if (!pts.length) return null;
+  const tv = pts.reduce((a, p) => a + p[1], 0);
+  return tv ? pts.reduce((a, p) => a + p[0] * p[1], 0) / tv : pts.reduce((a, p) => a + p[0], 0) / pts.length;
+}
+function itemStats(json, hours) {
+  if (!json || !json.data) return null;
+  const end = json.endTimestamp || Date.now() / 1000;
+  const day = json.data.filter(r => r.timestamp >= end - 86400);
+  const vol = day.reduce((a, r) => a + (r.highPriceVolume || 0) + (r.lowPriceVolume || 0), 0);
+  const rows = json.data.filter(r => r.timestamp >= end - hours * 3600);
+  const hi = vwAvg(rows, "avgHighPrice", "highPriceVolume"), lo = vwAvg(rows, "avgLowPrice", "lowPriceVolume");
+  if (hi == null && lo == null) return null;
+  const buy = hi ?? lo, sell = lo ?? hi;
+  const mids = rows.filter(r => r.avgHighPrice || r.avgLowPrice)
+    .map(r => ((r.avgHighPrice || r.avgLowPrice) + (r.avgLowPrice || r.avgHighPrice)) / 2);
+  let cv = 0;
+  if (mids.length > 1) {
+    const m = mids.reduce((a, b) => a + b, 0) / mids.length;
+    cv = Math.sqrt(mids.reduce((a, b) => a + (b - m) ** 2, 0) / mids.length) / m;
+  }
+  return { buy, sell, vol, cv };
+}
+function price(s, side, pricing) {
+  if (pricing === "mid") return (s.buy + s.sell) / 2;
+  if (pricing === "instant") return side === "in" ? s.buy : s.sell;
+  return side === "in" ? s.sell : s.buy;
+}
+
+// ---------------------------------------------------------------- model
+function buildOptions(data, s) {
+  const st = {};
+  for (const [name, json] of Object.entries(data.series)) { const x = itemStats(json, s.hours); if (x) st[name] = x; }
+  const P = s.pricing, vial = st[VIAL_W], empty = st[VIAL], amulet = st[AMULET], pie = st[PIE];
+  const doses = 3 + (s.chem ? CHEM_PROC : 0);
+  const amuletsPP = s.chem ? CHEM_PROC / CHEM_CHARGES : 0;
+  const warnings = [];
+  if (s.chem && !amulet) warnings.push("No recent Amulet of chemistry price; amulet cost left out.");
+  if (s.pie && !pie) warnings.push("No recent Botanical pie price; pie boosts disabled.");
+  const opts = [], skipped = [];
+  for (const [name, plvl, pxp, herbName, secName] of RECIPES) {
+    const [hlvl, cxp] = HERBS[herbName];
+    const p4 = st[name + "(4)"], herb = st[herbName], sec = st[secName];
+    if (!(p4 && herb && sec && vial)) { skipped.push(name); continue; }
+    const fee = (s.zclean ? ZAHUR_CLEAN : 0) + (s.zunf ? ZAHUR_UNF : 0);
+    let cost = price(herb, "in", P) + price(sec, "in", P) + price(vial, "in", P) + fee;
+    if (s.chem && amulet) cost += amuletsPP * price(amulet, "in", P);
+    const s4 = price(p4, "out", P);
+    let revenue = doses / 4 * s4;
+    if (empty) { const ev = price(empty, "out", P); revenue += (1 - doses / 4) * ev; }
+    const xp = (s.zclean ? 0 : cxp) + pxp;
+    const perDay = Math.min(p4.vol * s.share * 4 / doses, herb.vol * s.share, sec.vol * s.share);
+    opts.push({ name, level: s.zclean ? plvl : Math.max(plvl, hlvl), xp, fee, cost, revenue, net: cost - revenue,
+      gpxp: (cost - revenue) / xp, herb: herbName, sec: secName,
+      herbPrice: price(herb, "in", P), secPrice: price(sec, "in", P), p4Price: s4,
+      vol4: p4.vol, cv: p4.cv, perDay, sellable: p4.vol >= s.minVol });
+  }
+  return { opts, skipped, warnings, doses, amuletsPP,
+    amuletPrice: amulet ? price(amulet, "in", P) : 0,
+    piePrice: pie ? price(pie, "in", P) : 0, vialPrice: price(vial, "in", P), pieOk: s.pie && !!pie };
+}
+
+function plan(startXp, targetXp, opts, usePie, piePrice, mixPerHour) {
+  const steps = [];
+  let xp = startXp;
+  while (xp < targetXp) {
+    const lvl = levelFor(xp);
+    const cands = [];
+    for (const o of opts) {
+      const k = o.level - lvl;
+      if (k <= 0) cands.push({ eff: o.gpxp, o, k: 0, bitesPP: 0 });
+      else if (usePie && k <= PIE_BOOST) {
+        const perBite = mixPerHour / 60 * Math.max(PIE_BOOST + 0.5 - k, 0.5);
+        const bitesPP = 1 / perBite;
+        cands.push({ eff: (o.net + bitesPP * piePrice / PIE_BITES) / o.xp, o, k, bitesPP });
+      }
+    }
+    if (!cands.length) {
+      const nxt = Math.min(...opts.filter(o => o.level > lvl).map(o => o.level));
+      throw new Error(`No sellable potion available at level ${lvl}` + (isFinite(nxt) ? ` (first one unlocks at ${nxt})` : "") + ".");
+    }
+    const best = cands.reduce((a, b) => b.eff < a.eff ? b : a);
+    const segEnd = Math.min(lvl < 99 ? XP_TABLE[lvl + 1] : MAX_XP, targetXp);
+    const n = Math.ceil((segEnd - xp) / best.o.xp);
+    let st = steps[steps.length - 1];
+    if (!st || st.o !== best.o) { st = { o: best.o, n: 0, fromXp: xp, bites: 0, boosted: 0, eff: 0 }; steps.push(st); }
+    st.n += n; st.bites += n * best.bitesPP; st.boosted += best.k ? n : 0; st.eff += n * best.eff * best.o.xp;
+    xp += n * best.o.xp; st.toXp = xp;
+  }
+  return steps;
+}
+
+// ---------------------------------------------------------------- UI
+const $ = id => document.getElementById(id);
+const fmt = n => Math.round(n).toLocaleString("en-US");
+function gp(v) {
+  const s = v < 0 ? "-" : "", a = Math.abs(v);
+  if (a >= 1e9) return s + (a / 1e9).toFixed(2) + "b";
+  if (a >= 1e6) return s + (a / 1e6).toFixed(2) + "m";
+  if (a >= 1e4) return s + (a / 1e3).toFixed(1) + "k";
+  return s + fmt(a);
+}
+const esc = t => String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+function setStatus(t, err) { $("status").innerHTML = err ? `<span class="err">${esc(t)}</span>` : esc(t); }
+
+function settings() {
+  return {
+    pricing: $("pricing").value,
+    chem: $("chem").checked, pie: $("pie").checked, zclean: $("zclean").checked, zunf: $("zunf").checked,
+    hours: Math.min(24, Math.max(1, +$("hours").value || 6)),
+    share: Math.min(1, Math.max(0.01, (+$("share").value || 10) / 100)),
+    minVol: Math.max(0, +$("minvol").value || 0), mix: Math.max(100, +$("mix").value || 2400),
+  };
+}
+function updateXpInfo() {
+  try {
+    const a = parsePoint($("from").value), b = parsePoint($("to").value);
+    $("xpinfo").textContent = b > a ? `${fmt(b - a)} xp to go` : "Target must be above current";
+  } catch { $("xpinfo").textContent = ""; }
+}
+
+let running = false, rerun = false;
+async function run(force) {
+  if (running) { rerun = true; return; }
+  running = true;
+  const s = settings();
+  localStorage.setItem("herbcalc", JSON.stringify({ ...s, from: $("from").value, to: $("to").value }));
+  try {
+    const startXp = parsePoint($("from").value), targetXp = Math.min(parsePoint($("to").value), MAX_XP);
+    if (targetXp <= startXp) throw new Error("Target must be above your current level/XP.");
+    const data = await loadGame(GAME, force);
+    const m = buildOptions(data, s);
+    renderMarket(m, s, levelFor(startXp));
+    const usable = m.opts.filter(o => o.sellable);
+    const steps = plan(startXp, targetXp, usable, m.pieOk, m.piePrice, s.mix);
+    renderPlan(steps, m, s, startXp, targetXp);
+    const age = Math.round((Date.now() - data.time) / 60000);
+    setStatus(`HCW prices, avg of last ${s.hours}h` +
+      (age ? `, fetched ${age} min ago` : ", just fetched") + (m.warnings.length ? ". " + m.warnings.join(" ") : ""));
+  } catch (e) {
+    setStatus(e.message, true);
+  } finally {
+    running = false;
+    if (rerun) { rerun = false; run(false); }
+  }
+}
+
+function renderPlan(steps, m, s, startXp, targetXp) {
+  const tot = { n: 0, spent: 0, back: 0, amulets: 0, pies: 0, days: 0 };
+  const row = (item, qty, each, cls = "") =>
+    `<tr class="${cls}"><td class="l">${esc(item)}</td><td>${fmt(qty)}</td><td>${fmt(each)}</td><td>${gp(qty * each)}</td></tr>`;
+  const html = steps.map((st, i) => {
+    const o = st.o, n = st.n;
+    const amulets = s.chem ? Math.ceil(n * m.amuletsPP) : 0;
+    const pies = st.bites ? Math.ceil(st.bites / PIE_BITES) : 0;
+    const spent = n * (o.herbPrice + o.secPrice + m.vialPrice + o.fee) + amulets * m.amuletPrice + pies * m.piePrice;
+    const back = n * o.revenue, days = o.perDay ? n / o.perDay : Infinity;
+    const sell4 = Math.floor(n * m.doses / 4);
+    tot.n += n; tot.spent += spent; tot.back += back; tot.amulets += amulets; tot.pies += pies; tot.days += days;
+    const lost = spent - back;
+    const notes = [];
+    if (pies) notes.push(`boost first ${fmt(st.boosted)}`);
+    if (o.cv > 0.05) notes.push(`±${Math.round(o.cv * 100)}% price`);
+    return `
+      <h3>${i + 1}. ${esc(o.name)} <span class="muted">${levelFor(st.fromXp)}–${levelFor(st.toXp)}</span></h3>
+      <div class="muted small">${(st.eff / (n * o.xp)).toFixed(2)} gp/xp · ~${isFinite(days) ? days.toFixed(1) : "?"} days to sell${notes.length ? " · " + esc(notes.join(" · ")) : ""}</div>
+      <table class="items">
+        <thead><tr><th class="l">Item</th><th>Qty</th><th>Each</th><th>Total</th></tr></thead>
+        <tbody>
+          ${row(o.herb, n, o.herbPrice)}
+          ${row(o.sec, n, o.secPrice)}
+          ${row("Vial of water", n, m.vialPrice)}
+          ${amulets ? row("Amulet of chemistry", amulets, m.amuletPrice) : ""}
+          ${pies ? row("Botanical pie", pies, m.piePrice) : ""}
+          ${o.fee ? row("Zahur fee", n, o.fee) : ""}
+          ${row(`Sell: ${o.name}(4)`, sell4, o.p4Price, "sell")}
+          <tr class="net"><td class="l">${lost >= 0 ? "Cost" : "Profit"}</td><td></td><td></td>
+            <td class="${lost >= 0 ? "loss" : "profit"}">${gp(Math.abs(lost))}</td></tr>
+        </tbody>
+      </table>`;
+  }).join("");
+  const net = tot.spent - tot.back, xpNeeded = targetXp - startXp;
+  $("totals").innerHTML =
+    `${levelFor(startXp)} → ${levelFor(targetXp)}: ` +
+    (net >= 0 ? `<b class="loss">${gp(net)}</b> lost` : `<b class="profit">${gp(-net)}</b> profit`) +
+    ` · ${(net / xpNeeded).toFixed(2)} gp/xp · ${gp(tot.spent)} up front · ~${Math.ceil(tot.days)} days to sell`;
+  $("steps").innerHTML = html;
+  $("planPanel").hidden = false;
+}
+
+let sortKey = "gpxp", sortDir = 1, lastMarket = null;
+const sortVal = (o, k) => k === "profit" ? o.revenue - o.cost : k === "xpday" ? o.perDay * o.xp : o[k];
+document.querySelectorAll("th[data-k]").forEach(th => th.addEventListener("click", () => {
+  const k = th.dataset.k;
+  if (k === sortKey) sortDir = -sortDir;
+  else { sortKey = k; sortDir = ["gpxp", "level", "name", "cost"].includes(k) ? 1 : -1; }
+  if (lastMarket) renderMarket(...lastMarket);
+}));
+function renderMarket(m, s, curLvl) {
+  lastMarket = [m, s, curLvl];
+  document.querySelectorAll("th[data-k]").forEach(th => {
+    th.classList.toggle("sorted", th.dataset.k === sortKey);
+    th.dataset.dir = th.dataset.k === sortKey ? (sortDir > 0 ? "▲" : "▼") : "";
+  });
+  const rows = m.opts.slice().sort((a, b) => {
+    const x = sortVal(a, sortKey), y = sortVal(b, sortKey);
+    return (typeof x === "string" ? x.localeCompare(y) : x - y) * sortDir;
+  }).map((o, i) => {
+    const dim = !o.sellable || o.level > curLvl + (m.pieOk ? PIE_BOOST : 0);
+    const notes = (!o.sellable ? `<span class="note">low volume</span>` : "") +
+                  (o.cv > 0.05 ? `<span class="note">±${Math.round(o.cv * 100)}%</span>` : "");
+    return `<tr class="${dim ? "dim" : ""}"><td>${i + 1}</td><td class="l">${esc(o.name)}${notes}</td><td>${o.level}</td>
+      <td>${o.xp.toFixed(1)}</td><td>${fmt(o.cost)}</td><td>${fmt(o.revenue)}</td>
+      <td class="${dim ? "" : (o.revenue - o.cost >= 0 ? "profit" : "loss")}">${fmt(o.revenue - o.cost)}</td>
+      <td><b>${o.gpxp.toFixed(2)}</b></td><td>${fmt(o.vol4)}</td><td>${fmt(o.perDay * o.xp)}</td></tr>`;
+  }).join("");
+  const skipped = m.skipped.length
+    ? `<tr><td></td><td class="l muted small" colspan="9">No trades in the last 24h: ${esc(m.skipped.join(", "))}</td></tr>` : "";
+  $("market").innerHTML = rows + skipped;
+  $("marketPanel").hidden = false;
+}
+
+// restore last settings
+try {
+  const saved = JSON.parse(localStorage.getItem("herbcalc") || "null");
+  if (saved) {
+    for (const k of ["from", "to", "pricing", "hours", "mix"]) if (saved[k] != null) $(k).value = saved[k];
+    $("share").value = Math.round((saved.share ?? 0.1) * 100); $("minvol").value = saved.minVol ?? 500;
+    $("chem").checked = !!saved.chem; $("pie").checked = !!saved.pie; $("zclean").checked = !!saved.zclean; $("zunf").checked = !!saved.zunf;
+  }
+} catch {}
+
+$("calc").onclick = () => run(false);
+$("refresh").onclick = () => run(true);
+["from", "to"].forEach(id => $(id).addEventListener("input", updateXpInfo));
+// Re-calculate instantly when a toggle/setting changes (prices are cached).
+["pricing", "chem", "pie", "zclean", "zunf", "hours", "share", "minvol", "mix"]
+  .forEach(id => $(id).addEventListener("change", () => { if (!$("planPanel").hidden) run(false); }));
+updateXpInfo();
+run(false);
+</script>
+</body>
+</html>
