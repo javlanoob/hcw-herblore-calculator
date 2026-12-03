@@ -24,7 +24,7 @@
   a { color: var(--accent); }
 
   form { margin-top: 18px; }
-  .fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 14px; }
+  .fields { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 14px; }
   @media (max-width: 720px) { .fields { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   label { display: block; font-size: 13px; margin-bottom: 3px; }
   input[type=text], input[type=number], select {
@@ -72,11 +72,18 @@
 <form id="form" onsubmit="return false">
   <div class="fields">
     <div>
-      <label for="from">Current level or XP</label>
+      <label for="unit">Enter as</label>
+      <select id="unit">
+        <option value="level" selected>Level</option>
+        <option value="xp">XP</option>
+      </select>
+    </div>
+    <div>
+      <label for="from" id="lfrom">Current level</label>
       <input id="from" type="text" value="0" inputmode="numeric">
     </div>
     <div>
-      <label for="to">Target level or XP</label>
+      <label for="to" id="lto">Target level</label>
       <input id="to" type="text" value="0" inputmode="numeric">
       <div class="muted small" id="xpinfo"></div>
     </div>
@@ -204,18 +211,26 @@ const XP_TABLE = [0];
 const MAX_XP = 200_000_000;
 const levelFor = xp => { let lv = 1; for (let l = 1; l <= 99; l++) if (xp >= XP_TABLE[l]) lv = l; return lv; };
 function parsePoint(text) {
-  let t = String(text).trim().toLowerCase().replace(/[,_\s]/g, "");
-  if (t.endsWith("xp")) return Math.floor(parseFloat(t));
-  if (t.endsWith("k")) return Math.floor(parseFloat(t) * 1e3);
-  if (t.endsWith("m")) return Math.floor(parseFloat(t) * 1e6);
-  if (t.endsWith("l")) t = t.slice(0, -1);
+  const t = String(text).trim().toLowerCase().replace(/[,_\s]/g, "");
   const n = parseFloat(t);
-  if (!isFinite(n)) throw new Error(`"${text}" isn't a number`);
-  if (n > 99) return Math.floor(n);
-  const lvl = Math.floor(n);
-  if (lvl < 0) throw new Error("Level must be 1-99");
-  if (lvl <= 1) return 0;
-  return XP_TABLE[lvl];
+  if (!isFinite(n) || n < 0) throw new Error(`"${text}" isn't a valid number`);
+  if ($("unit").value === "xp") {
+    const xp = Math.floor(n * (t.endsWith("m") ? 1e6 : t.endsWith("k") ? 1e3 : 1));
+    if (xp > MAX_XP) throw new Error("XP can't be above 200m");
+    return xp;
+  }
+  if (n > 99 || n !== Math.floor(n)) throw new Error("Level must be a whole number from 1 to 99");
+  return n <= 1 ? 0 : XP_TABLE[n];
+}
+function setUnit(unit, convert) {
+  const word = unit === "xp" ? "XP" : "level";
+  $("lfrom").textContent = `Current ${word}`; $("lto").textContent = `Target ${word}`;
+  if (convert) for (const id of ["from", "to"]) {
+    const el = $(id), t = el.value.trim().toLowerCase().replace(/[,_\s]/g, ""), n = parseFloat(t);
+    if (!isFinite(n)) continue;
+    if (unit === "xp") el.value = fmt(n <= 1 ? 0 : XP_TABLE[Math.min(99, Math.floor(n))]);
+    else el.value = levelFor(Math.min(MAX_XP, n * (t.endsWith("m") ? 1e6 : t.endsWith("k") ? 1e3 : 1)));
+  }
 }
 
 // ---------------------------------------------------------------- data
@@ -378,7 +393,7 @@ async function run(force) {
   if (running) { rerun = true; return; }
   running = true;
   const s = settings();
-  localStorage.setItem("herbcalc", JSON.stringify({ ...s, from: $("from").value, to: $("to").value }));
+  localStorage.setItem("herbcalc", JSON.stringify({ ...s, unit: $("unit").value, from: $("from").value, to: $("to").value }));
   try {
     const startXp = parsePoint($("from").value), targetXp = Math.min(parsePoint($("to").value), MAX_XP);
     const data = await loadGame(GAME, force);
@@ -478,7 +493,7 @@ function renderMarket(m, s, curLvl) {
 try {
   const saved = JSON.parse(localStorage.getItem("herbcalc") || "null");
   if (saved) {
-    for (const k of ["from", "to", "pricing", "hours", "mix"]) if (saved[k] != null) $(k).value = saved[k];
+    for (const k of ["unit", "from", "to", "pricing", "hours", "mix"]) if (saved[k] != null) $(k).value = saved[k];
     $("share").value = Math.round((saved.share ?? 0.1) * 100); $("minvol").value = saved.minVol ?? 500;
     $("chem").checked = !!saved.chem; $("pie").checked = !!saved.pie; $("zclean").checked = !!saved.zclean; $("zunf").checked = !!saved.zunf;
   }
@@ -487,6 +502,8 @@ try {
 $("calc").onclick = () => run(false);
 $("refresh").onclick = () => run(true);
 ["from", "to"].forEach(id => $(id).addEventListener("input", updateXpInfo));
+$("unit").addEventListener("change", () => { setUnit($("unit").value, true); updateXpInfo(); if (!$("marketPanel").hidden) run(false); });
+setUnit($("unit").value, false);
 // Re-calculate instantly when a toggle/setting changes (prices are cached).
 ["pricing", "chem", "pie", "zclean", "zunf", "hours", "share", "minvol", "mix"]
   .forEach(id => $(id).addEventListener("change", () => { if (!$("marketPanel").hidden) run(false); }));
