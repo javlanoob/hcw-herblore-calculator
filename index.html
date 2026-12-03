@@ -73,11 +73,11 @@
   <div class="fields">
     <div>
       <label for="from">Current level or XP</label>
-      <input id="from" type="text" value="40" inputmode="numeric">
+      <input id="from" type="text" value="0" inputmode="numeric">
     </div>
     <div>
       <label for="to">Target level or XP</label>
-      <input id="to" type="text" value="85" inputmode="numeric">
+      <input id="to" type="text" value="0" inputmode="numeric">
       <div class="muted small" id="xpinfo"></div>
     </div>
     <div>
@@ -213,7 +213,8 @@ function parsePoint(text) {
   if (!isFinite(n)) throw new Error(`"${text}" isn't a number`);
   if (n > 99) return Math.floor(n);
   const lvl = Math.floor(n);
-  if (lvl < 1) throw new Error("Level must be 1-99");
+  if (lvl < 0) throw new Error("Level must be 1-99");
+  if (lvl <= 1) return 0;
   return XP_TABLE[lvl];
 }
 
@@ -368,7 +369,7 @@ function settings() {
 function updateXpInfo() {
   try {
     const a = parsePoint($("from").value), b = parsePoint($("to").value);
-    $("xpinfo").textContent = b > a ? `${fmt(b - a)} xp to go` : "Target must be above current";
+    $("xpinfo").textContent = b > a ? `${fmt(b - a)} xp to go` : b ? "Target must be above current" : "";
   } catch { $("xpinfo").textContent = ""; }
 }
 
@@ -380,13 +381,13 @@ async function run(force) {
   localStorage.setItem("herbcalc", JSON.stringify({ ...s, from: $("from").value, to: $("to").value }));
   try {
     const startXp = parsePoint($("from").value), targetXp = Math.min(parsePoint($("to").value), MAX_XP);
-    if (targetXp <= startXp) throw new Error("Target must be above your current level/XP.");
     const data = await loadGame(GAME, force);
     const m = buildOptions(data, s);
     renderMarket(m, s, levelFor(startXp));
-    const usable = m.opts.filter(o => o.sellable);
-    const steps = plan(startXp, targetXp, usable, m.pieOk, m.piePrice, s.mix);
-    renderPlan(steps, m, s, startXp, targetXp);
+    if (targetXp > startXp) {
+      const usable = m.opts.filter(o => o.sellable);
+      renderPlan(plan(startXp, targetXp, usable, m.pieOk, m.piePrice, s.mix), m, s, startXp, targetXp);
+    } else $("planPanel").hidden = true;
     const age = Math.round((Date.now() - data.time) / 60000);
     setStatus(`HCW prices, avg of last ${s.hours}h` +
       (age ? `, fetched ${age} min ago` : ", just fetched") + (m.warnings.length ? ". " + m.warnings.join(" ") : ""));
@@ -488,7 +489,7 @@ $("refresh").onclick = () => run(true);
 ["from", "to"].forEach(id => $(id).addEventListener("input", updateXpInfo));
 // Re-calculate instantly when a toggle/setting changes (prices are cached).
 ["pricing", "chem", "pie", "zclean", "zunf", "hours", "share", "minvol", "mix"]
-  .forEach(id => $(id).addEventListener("change", () => { if (!$("planPanel").hidden) run(false); }));
+  .forEach(id => $(id).addEventListener("change", () => { if (!$("marketPanel").hidden) run(false); }));
 updateXpInfo();
 run(false);
 </script>
