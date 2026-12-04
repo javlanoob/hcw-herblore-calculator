@@ -444,7 +444,7 @@ function renderPlan(steps, m, s, startXp, targetXp) {
     if (pies) notes.push(`boost first ${fmt(st.boosted)}`);
     if (o.cv > 0.05) notes.push(`±${Math.round(o.cv * 100)}% price`);
     return `
-      <h3>${i + 1}. ${esc(o.name)} <span class="muted">${levelFor(st.fromXp)}–${levelFor(st.toXp)}</span>
+      <h3>${steps.length > 1 ? `${i + 1}. ` : ""}${esc(o.name)} <span class="muted">${levelFor(st.fromXp)}–${levelFor(st.toXp)}</span>
         <span class="nav"><button type="button" class="plain back" data-i="${i}"${skips.some(sk => sk.lvls.some(l => st.lvls.includes(l))) ? "" : " disabled"}>‹ Back</button><button type="button" class="plain next" data-i="${i}"${st.hasNext ? "" : " disabled"}>Next ›</button></span></h3>
       <div class="muted small">${(st.eff / (n * o.xp)).toFixed(2)} gp/xp · ~${isFinite(days) ? days.toFixed(1) : "?"} days to sell${notes.length ? " · " + esc(notes.join(" · ")) : ""}</div>
       <table class="items">
