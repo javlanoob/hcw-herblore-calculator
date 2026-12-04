@@ -43,6 +43,7 @@
   .actions { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; margin-top: 14px; }
   button { font: inherit; padding: 5px 14px; border-radius: 3px; cursor: pointer;
            border: 1px solid var(--accent); background: #2f5934; color: #fff; }
+  button.next { font-size: 12px; padding: 1px 8px; margin-left: 8px; vertical-align: 1px; }
   button.plain { background: #202020; color: var(--text); border-color: #44423e; }
   #status { font-size: 13px; color: var(--muted); }
 
@@ -335,6 +336,7 @@ function buildOptions(data, s) {
     piePrice: pie ? price(pie, "in", P) : 0, vialPrice: price(vial, "in", P), pieOk: s.pie && !!pie };
 }
 
+let skips = [];   // [{name, lvls}] potions the user skipped with "Next" for those levels
 function plan(startXp, targetXp, opts, usePie, piePrice, mixPerHour) {
   const steps = [];
   let xp = startXp;
@@ -354,11 +356,14 @@ function plan(startXp, targetXp, opts, usePie, piePrice, mixPerHour) {
       const nxt = Math.min(...opts.filter(o => o.level > lvl).map(o => o.level));
       throw new Error(`No sellable potion available at level ${lvl}` + (isFinite(nxt) ? ` (first one unlocks at ${nxt})` : "") + ".");
     }
-    const best = cands.reduce((a, b) => b.eff < a.eff ? b : a);
+    const allowed = cands.filter(c => !skips.some(sk => sk.name === c.o.name && sk.lvls.includes(lvl)));
+    const pool = allowed.length ? allowed : cands;
+    const best = pool.reduce((a, b) => b.eff < a.eff ? b : a);
     const segEnd = Math.min(lvl < 99 ? XP_TABLE[lvl + 1] : MAX_XP, targetXp);
     const n = Math.ceil((segEnd - xp) / best.o.xp);
     let st = steps[steps.length - 1];
-    if (!st || st.o !== best.o) { st = { o: best.o, n: 0, fromXp: xp, bites: 0, boosted: 0, eff: 0 }; steps.push(st); }
+    if (!st || st.o !== best.o) { st = { o: best.o, n: 0, fromXp: xp, bites: 0, boosted: 0, eff: 0, lvls: [], hasNext: false }; steps.push(st); }
+    st.lvls.push(lvl); st.hasNext ||= pool.length > 1;
     st.n += n; st.bites += n * best.bitesPP; st.boosted += best.k ? n : 0; st.eff += n * best.eff * best.o.xp;
     xp += n * best.o.xp; st.toXp = xp;
   }
@@ -395,7 +400,8 @@ function updateXpInfo() {
 }
 
 let running = false, rerun = false;
-async function run(force) {
+async function run(force, keepSkips) {
+  if (!keepSkips) skips = [];
   if (running) { rerun = true; return; }
   running = true;
   const s = settings();
@@ -416,7 +422,7 @@ async function run(force) {
     setStatus(e.message, true);
   } finally {
     running = false;
-    if (rerun) { rerun = false; run(false); }
+    if (rerun) { rerun = false; run(false, true); }
   }
 }
 
@@ -437,7 +443,8 @@ function renderPlan(steps, m, s, startXp, targetXp) {
     if (pies) notes.push(`boost first ${fmt(st.boosted)}`);
     if (o.cv > 0.05) notes.push(`±${Math.round(o.cv * 100)}% price`);
     return `
-      <h3>${i + 1}. ${esc(o.name)} <span class="muted">${levelFor(st.fromXp)}–${levelFor(st.toXp)}</span></h3>
+      <h3>${i + 1}. ${esc(o.name)} <span class="muted">${levelFor(st.fromXp)}–${levelFor(st.toXp)}</span>
+        ${st.hasNext ? `<button type="button" class="plain next" data-i="${i}">Next ›</button>` : ""}</h3>
       <div class="muted small">${(st.eff / (n * o.xp)).toFixed(2)} gp/xp · ~${isFinite(days) ? days.toFixed(1) : "?"} days to sell${notes.length ? " · " + esc(notes.join(" · ")) : ""}</div>
       <table class="items">
         <thead><tr><th class="l">Item</th><th>Qty</th><th>Each</th><th>Total</th></tr></thead>
@@ -459,7 +466,13 @@ function renderPlan(steps, m, s, startXp, targetXp) {
     `${levelFor(startXp)} → ${levelFor(targetXp)}: ` +
     (net >= 0 ? `<b class="loss">${gp(net)}</b> lost` : `<b class="profit">${gp(-net)}</b> profit`) +
     ` · ${(net / xpNeeded).toFixed(2)} gp/xp · ${gp(tot.spent)} up front · ~${Math.ceil(tot.days)} days to sell`;
-  $("steps").innerHTML = html;
+  $("steps").innerHTML = (skips.length ? `<button type="button" class="plain next" id="resetSkips" style="margin:0">Back to best</button>` : "") + html;
+  $("steps").querySelectorAll("button.next").forEach(b => b.onclick = () => {
+    const st = steps[+b.dataset.i];
+    skips.push({ name: st.o.name, lvls: st.lvls });
+    run(false, true);
+  });
+  if ($("resetSkips")) $("resetSkips").onclick = () => { skips = []; run(false, true); };
   $("planPanel").hidden = false;
 }
 
@@ -517,7 +530,7 @@ for (const id of ["from", "to"]) {
 $("zclean").addEventListener("change", () => { if ($("zclean").checked) $("degrime").checked = false; });
 $("degrime").addEventListener("change", () => { if ($("degrime").checked) $("zclean").checked = false; });
 ["pricing", "chem", "pie", "zclean", "degrime", "zunf", "hours", "share", "minvol", "mix"]
-  .forEach(id => $(id).addEventListener("change", () => { if (!$("marketPanel").hidden) run(false); }));
+  .forEach(id => $(id).addEventListener("change", () => { if (!$("marketPanel").hidden) run(false, true); }));
 updateXpInfo();
 run(false);
 </script>
