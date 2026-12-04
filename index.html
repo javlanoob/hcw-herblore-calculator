@@ -43,7 +43,9 @@
   .actions { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; margin-top: 14px; }
   button { font: inherit; padding: 5px 14px; border-radius: 3px; cursor: pointer;
            border: 1px solid var(--accent); background: #2f5934; color: #fff; }
-  button.next { font-size: 12px; padding: 1px 8px; margin-left: 8px; vertical-align: 1px; }
+  .nav { margin-left: 8px; display: inline-flex; gap: 4px; vertical-align: 1px; }
+  .nav button { font-size: 12px; padding: 1px 8px; }
+  .nav button:disabled { opacity: .35; cursor: default; }
   button.plain { background: #202020; color: var(--text); border-color: #44423e; }
   #status { font-size: 13px; color: var(--muted); }
 
@@ -443,7 +445,7 @@ function renderPlan(steps, m, s, startXp, targetXp) {
     if (o.cv > 0.05) notes.push(`±${Math.round(o.cv * 100)}% price`);
     return `
       <h3>${i + 1}. ${esc(o.name)} <span class="muted">${levelFor(st.fromXp)}–${levelFor(st.toXp)}</span>
-        ${st.hasNext ? `<button type="button" class="plain next" data-i="${i}">Next ›</button>` : ""}</h3>
+        <span class="nav"><button type="button" class="plain back" data-i="${i}"${skips.some(sk => sk.lvls.some(l => st.lvls.includes(l))) ? "" : " disabled"}>‹ Back</button><button type="button" class="plain next" data-i="${i}"${st.hasNext ? "" : " disabled"}>Next ›</button></span></h3>
       <div class="muted small">${(st.eff / (n * o.xp)).toFixed(2)} gp/xp · ~${isFinite(days) ? days.toFixed(1) : "?"} days to sell${notes.length ? " · " + esc(notes.join(" · ")) : ""}</div>
       <table class="items">
         <thead><tr><th class="l">Item</th><th>Qty</th><th>Each</th><th>Total</th></tr></thead>
@@ -465,13 +467,17 @@ function renderPlan(steps, m, s, startXp, targetXp) {
     `${levelFor(startXp)} → ${levelFor(targetXp)}: ` +
     (net >= 0 ? `<b class="loss">${gp(net)}</b> lost` : `<b class="profit">${gp(-net)}</b> profit`) +
     ` · ${(net / xpNeeded).toFixed(2)} gp/xp · ${gp(tot.spent)} up front · ~${Math.ceil(tot.days)} days to sell`;
-  $("steps").innerHTML = (skips.length ? `<button type="button" class="plain next" id="resetSkips" style="margin:0">Back to best</button>` : "") + html;
+  $("steps").innerHTML = html;
+  const lastSkip = st => skips.findLastIndex(sk => sk.lvls.some(l => st.lvls.includes(l)));
   $("steps").querySelectorAll("button.next").forEach(b => b.onclick = () => {
     const st = steps[+b.dataset.i];
     skips.push({ name: st.o.name, lvls: st.lvls });
     run(false, true);
   });
-  if ($("resetSkips")) $("resetSkips").onclick = () => { skips = []; run(false, true); };
+  $("steps").querySelectorAll("button.back").forEach(b => b.onclick = () => {
+    skips.splice(lastSkip(steps[+b.dataset.i]), 1);
+    run(false, true);
+  });
   $("planPanel").hidden = false;
 }
 
