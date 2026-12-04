@@ -128,7 +128,6 @@
     </div>
   </details>
   <div class="actions">
-    <button id="calc" type="submit">Calculate</button>
     <button id="refresh" type="button" class="plain">Reload prices</button>
     <span id="status"></span>
   </div>
@@ -519,9 +518,11 @@ try {
   }
 } catch {}
 
-$("calc").onclick = () => run(false);
 $("refresh").onclick = () => run(true);
-["from", "to"].forEach(id => $(id).addEventListener("input", updateXpInfo));
+let typing;
+["from", "to"].forEach(id => $(id).addEventListener("input", () => {
+  updateXpInfo(); clearTimeout(typing); typing = setTimeout(() => run(false), 400);
+}));
 for (const id of ["from", "to"]) {
   $(UNIT[id]).addEventListener("change", () => { setUnit(id, true); updateXpInfo(); if (!$("marketPanel").hidden) run(false); });
   setUnit(id, false);
