@@ -101,8 +101,9 @@
   <div class="checks">
     <label><input id="chem" type="checkbox"> Amulet of chemistry</label>
     <label><input id="pie" type="checkbox"> Boost with botanical pies</label>
+    <label><input id="degrime" type="checkbox"> Degrime spell (half cleaning xp)</label>
     <label><input id="zclean" type="checkbox"> Zahur cleans herbs (200 gp)</label>
-    <label><input id="zunf" type="checkbox"> Zahur makes unf (50 gp)</label>
+    <label><input id="zunf" type="checkbox"> Zahur makes unf (200 gp, Desert hard diary)</label>
   </div>
   <details>
     <summary>More options</summary>
@@ -154,7 +155,7 @@
 </section>
 
 <footer>
-  <p>XP includes cleaning unless Zahur (Nardah) cleans. Chemistry ≈ 1 amulet per 100 potions. Pies are only used when cheaper.</p>
+  <p>XP includes cleaning: full by hand, half with Degrime (2 nature + 4 earth per 27 herbs), none if Zahur cleans. Chemistry ≈ 1 amulet per 100 potions. Pies are only used when cheaper.</p>
   <p>Prices: <a href="https://prices.runescape.wiki/osrs-hc" target="_blank" rel="noopener">OSRS Wiki</a>. Not affiliated with Jagex.</p>
 </footer>
 
@@ -164,9 +165,9 @@ const API = "https://prices.runescape.wiki/api/v2";
 const CACHE_MS = 10 * 60 * 1000;
 const GAME = "osrs-hc";   // hardcore worlds GE (no tax)
 const CHEM_PROC = 0.05, CHEM_CHARGES = 5;
-const ZAHUR_CLEAN = 200, ZAHUR_UNF = 50;
+const ZAHUR_CLEAN = 200, ZAHUR_UNF = 200, DEGRIME_HERBS = 27;
 const PIE_BOOST = 4, PIE_BITES = 2;
-const VIAL_W = "Vial of water", VIAL = "Vial", AMULET = "Amulet of chemistry", PIE = "Botanical pie";
+const VIAL_W = "Vial of water", VIAL = "Vial", AMULET = "Amulet of chemistry", PIE = "Botanical pie", NATURE = "Nature rune", EARTH = "Earth rune";
 
 // Grimy herb -> [cleaning level, cleaning xp]
 const HERBS = {
@@ -247,7 +248,7 @@ async function getJSON(url) {
 async function loadGame(game, force) {
   const c = cache[game];
   if (c && !force && Date.now() - c.time < CACHE_MS) return c;
-  const needed = new Set([VIAL_W, VIAL, AMULET, PIE]);
+  const needed = new Set([VIAL_W, VIAL, AMULET, PIE, NATURE, EARTH]);
   RECIPES.forEach(r => { needed.add(r[3]); needed.add(r[4]); needed.add(r[0] + "(4)"); });
   setStatus("Loading item list…");
   const mapping = await getJSON(`${API}/${game}/mapping`);
@@ -308,20 +309,23 @@ function buildOptions(data, s) {
   const warnings = [];
   if (s.chem && !amulet) warnings.push("No recent Amulet of chemistry price; amulet cost left out.");
   if (s.pie && !pie) warnings.push("No recent Botanical pie price; pie boosts disabled.");
+  const degrime = s.degrime && !s.zclean;
+  const runes = degrime ? (2 * (st[NATURE] ? price(st[NATURE], "in", P) : 0) + 4 * (st[EARTH] ? price(st[EARTH], "in", P) : 0)) / DEGRIME_HERBS : 0;
+  const feeLabel = [s.zclean && "Zahur cleaning", degrime && "Degrime runes", s.zunf && "Zahur unf"].filter(Boolean).join(" + ");
   const opts = [], skipped = [];
   for (const [name, plvl, pxp, herbName, secName] of RECIPES) {
     const [hlvl, cxp] = HERBS[herbName];
     const p4 = st[name + "(4)"], herb = st[herbName], sec = st[secName];
     if (!(p4 && herb && sec && vial)) { skipped.push(name); continue; }
-    const fee = (s.zclean ? ZAHUR_CLEAN : 0) + (s.zunf ? ZAHUR_UNF : 0);
+    const fee = (s.zclean ? ZAHUR_CLEAN : 0) + (s.zunf ? ZAHUR_UNF : 0) + runes;
     let cost = price(herb, "in", P) + price(sec, "in", P) + price(vial, "in", P) + fee;
     if (s.chem && amulet) cost += amuletsPP * price(amulet, "in", P);
     const s4 = price(p4, "out", P);
     let revenue = doses / 4 * s4;
     if (empty) { const ev = price(empty, "out", P); revenue += (1 - doses / 4) * ev; }
-    const xp = (s.zclean ? 0 : cxp) + pxp;
+    const xp = (s.zclean ? 0 : degrime ? cxp / 2 : cxp) + pxp;
     const perDay = Math.min(p4.vol * s.share * 4 / doses, herb.vol * s.share, sec.vol * s.share);
-    opts.push({ name, level: s.zclean ? plvl : Math.max(plvl, hlvl), xp, fee, cost, revenue, net: cost - revenue,
+    opts.push({ name, level: s.zclean ? plvl : Math.max(plvl, hlvl), xp, fee, feeLabel, cost, revenue, net: cost - revenue,
       gpxp: (cost - revenue) / xp, herb: herbName, sec: secName,
       herbPrice: price(herb, "in", P), secPrice: price(sec, "in", P), p4Price: s4,
       vol4: p4.vol, cv: p4.cv, perDay, sellable: p4.vol >= s.minVol });
@@ -377,7 +381,7 @@ function setStatus(t, err) { $("status").innerHTML = err ? `<span class="err">${
 function settings() {
   return {
     pricing: $("pricing").value,
-    chem: $("chem").checked, pie: $("pie").checked, zclean: $("zclean").checked, zunf: $("zunf").checked,
+    chem: $("chem").checked, pie: $("pie").checked, zclean: $("zclean").checked, degrime: $("degrime").checked, zunf: $("zunf").checked,
     hours: Math.min(24, Math.max(1, +$("hours").value || 6)),
     share: Math.min(1, Math.max(0.01, (+$("share").value || 10) / 100)),
     minVol: Math.max(0, +$("minvol").value || 0), mix: Math.max(100, +$("mix").value || 2400),
@@ -443,7 +447,7 @@ function renderPlan(steps, m, s, startXp, targetXp) {
           ${row("Vial of water", n, m.vialPrice)}
           ${amulets ? row("Amulet of chemistry", amulets, m.amuletPrice) : ""}
           ${pies ? row("Botanical pie", pies, m.piePrice) : ""}
-          ${o.fee ? row("Zahur fee", n, o.fee) : ""}
+          ${o.fee ? row(o.feeLabel, n, o.fee) : ""}
           ${row(`Sell: ${o.name}(4)`, sell4, o.p4Price, "sell")}
           <tr class="net"><td class="l">${lost >= 0 ? "Cost" : "Profit"}</td><td></td><td></td>
             <td class="${lost >= 0 ? "loss" : "profit"}">${gp(Math.abs(lost))}</td></tr>
@@ -498,7 +502,7 @@ try {
     if (saved.unit) saved.unitFrom = saved.unitTo = saved.unit;
     for (const k of ["unitFrom", "unitTo", "from", "to", "pricing", "hours", "mix"]) if (saved[k] != null) $(k).value = saved[k];
     $("share").value = Math.round((saved.share ?? 0.1) * 100); $("minvol").value = saved.minVol ?? 500;
-    $("chem").checked = !!saved.chem; $("pie").checked = !!saved.pie; $("zclean").checked = !!saved.zclean; $("zunf").checked = !!saved.zunf;
+    $("chem").checked = !!saved.chem; $("pie").checked = !!saved.pie; $("zclean").checked = !!saved.zclean; $("degrime").checked = !!saved.degrime && !saved.zclean; $("zunf").checked = !!saved.zunf;
   }
 } catch {}
 
@@ -510,7 +514,9 @@ for (const id of ["from", "to"]) {
   setUnit(id, false);
 }
 // Re-calculate instantly when a toggle/setting changes (prices are cached).
-["pricing", "chem", "pie", "zclean", "zunf", "hours", "share", "minvol", "mix"]
+$("zclean").addEventListener("change", () => { if ($("zclean").checked) $("degrime").checked = false; });
+$("degrime").addEventListener("change", () => { if ($("degrime").checked) $("zclean").checked = false; });
+["pricing", "chem", "pie", "zclean", "degrime", "zunf", "hours", "share", "minvol", "mix"]
   .forEach(id => $(id).addEventListener("change", () => { if (!$("marketPanel").hidden) run(false); }));
 updateXpInfo();
 run(false);
