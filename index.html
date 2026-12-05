@@ -144,12 +144,16 @@
 
 <section id="divinePanel" hidden>
   <h2>Divine potions</h2>
+  <div class="fields">
+    <div><label for="shards">Crystal shards</label><input id="shards" type="number" min="0" value="0"></div>
+    <div><label for="dust">Crystal dust</label><input id="dust" type="number" min="0" value="0"></div>
+  </div>
   <p class="summary" id="divineBest"></p>
   <div class="wrap">
     <table>
       <thead><tr>
         <th class="l">Potion</th><th>Level</th><th>Best dose</th><th>Buy</th><th>Sells for</th>
-        <th>Profit /dust</th><th>Profit /shard</th><th>Sold/day</th>
+        <th>Profit /dust</th><th>Profit /shard</th><th>Total</th><th>Sold/day</th>
       </tr></thead>
       <tbody id="divine"></tbody>
     </table>
@@ -438,7 +442,7 @@ async function run(force, keepSkips) {
   if (running) { rerun = true; return; }
   running = true;
   const s = settings();
-  localStorage.setItem("herbcalc", JSON.stringify({ ...s, unitFrom: $("unitFrom").value, unitTo: $("unitTo").value, from: $("from").value, to: $("to").value }));
+  localStorage.setItem("herbcalc", JSON.stringify({ ...s, shards: $("shards").value, dust: $("dust").value, unitFrom: $("unitFrom").value, unitTo: $("unitTo").value, from: $("from").value, to: $("to").value }));
   try {
     const startXp = parsePoint("from"), targetXp = Math.min(parsePoint("to"), MAX_XP);
     const data = await loadGame(GAME, force);
@@ -548,6 +552,7 @@ function renderMarket(m, s, curLvl) {
 
 function renderDivine(day, s, curLvl, m) {
   const P = s.pricing, reach = curLvl + (m.pieOk ? PIE_BOOST : 0);
+  const total = Math.max(0, Math.floor(+$("shards").value || 0)) * DUST_PER_SHARD + Math.max(0, Math.floor(+$("dust").value || 0));
   const rows = DIVINES.map(([div, base, level]) => {
     const k = Math.max(0, level - curLvl);   // levels short, covered by pie boosts
     const pieEach = k ? m.piePrice / PIE_BITES / (s.mix / 60 * Math.max(PIE_BOOST + 0.5 - k, 0.5)) : 0;
@@ -563,14 +568,17 @@ function renderDivine(day, s, curLvl, m) {
   const top = rows.find(r => r.best && r.level <= reach);
   $("divineBest").innerHTML = reach < 70 ? `Divine potions need level 70.`
     : top ? `Best at level ${curLvl}: <b>${esc(top.div)}(${top.best.d})</b>${top.boost ? " (pie boost)" : ""}, ` +
-      `<b class="${top.best.per >= 0 ? "profit" : "loss"}">${gp(Math.abs(top.best.per))}</b> ${top.best.per >= 0 ? "profit" : "loss"} per dust (${gp(Math.abs(top.best.per * DUST_PER_SHARD))} per shard)`
+      `<b class="${top.best.per >= 0 ? "profit" : "loss"}">${gp(Math.abs(top.best.per))}</b> ${top.best.per >= 0 ? "profit" : "loss"} per dust (${gp(Math.abs(top.best.per * DUST_PER_SHARD))} per shard)` +
+      (total ? `<br>${fmt(total)} dust → ${fmt(Math.ceil(total / top.best.d))} × (${top.best.d}): ` +
+        `<b class="${top.best.per >= 0 ? "profit" : "loss"}">${gp(Math.abs(top.best.per * total))}</b> ${top.best.per >= 0 ? "profit" : "loss"} · ${fmt(total * 0.5)} xp` +
+        ` · ~${(total / top.best.d / Math.max(1, top.best.vol * s.share)).toFixed(1)} days to sell` : "")
     : "No recent prices.";
   $("divine").innerHTML = rows.map(({ div, level, best: b, boost }) => {
     const dim = level > reach;
-    if (!b) return `<tr class="dim"><td class="l">${esc(div)}</td><td>${level}</td><td colspan="6" class="muted">no trades in 24h</td></tr>`;
+    if (!b) return `<tr class="dim"><td class="l">${esc(div)}</td><td>${level}</td><td colspan="7" class="muted">no trades in 24h</td></tr>`;
     return `<tr class="${dim ? "dim" : ""}"><td class="l">${esc(div)}${boost ? `<span class="note">pie boost</span>` : ""}</td><td>${level}</td><td>(${b.d})</td>
       <td>${fmt(b.buy)}</td><td>${fmt(b.sell)}</td>
-      <td class="${dim ? "" : b.per >= 0 ? "profit" : "loss"}"><b>${fmt(b.per)}</b></td><td>${gp(b.per * DUST_PER_SHARD)}</td><td>${fmt(b.vol)}</td></tr>`;
+      <td class="${dim ? "" : b.per >= 0 ? "profit" : "loss"}"><b>${fmt(b.per)}</b></td><td>${gp(b.per * DUST_PER_SHARD)}</td><td>${total ? gp(b.per * total) : "–"}</td><td>${fmt(b.vol)}</td></tr>`;
   }).join("");
   $("divinePanel").hidden = false;
 }
@@ -580,7 +588,7 @@ try {
   const saved = JSON.parse(localStorage.getItem("herbcalc") || "null");
   if (saved) {
     if (saved.unit) saved.unitFrom = saved.unitTo = saved.unit;
-    for (const k of ["unitFrom", "unitTo", "from", "to", "pricing", "hours", "mix"]) if (saved[k] != null) $(k).value = saved[k];
+    for (const k of ["unitFrom", "unitTo", "from", "to", "pricing", "hours", "mix", "shards", "dust"]) if (saved[k] != null) $(k).value = saved[k];
     $("share").value = Math.round((saved.share ?? 0.1) * 100); $("minvol").value = saved.minVol ?? 500;
     $("chem").checked = !!saved.chem; $("pie").checked = !!saved.pie; $("zclean").checked = !!saved.zclean; $("degrime").checked = !!saved.degrime && !saved.zclean; $("zunf").checked = !!saved.zunf;
   }
@@ -598,8 +606,11 @@ for (const id of ["from", "to"]) {
 // Re-calculate instantly when a toggle/setting changes (prices are cached).
 $("zclean").addEventListener("change", () => { if ($("zclean").checked) $("degrime").checked = false; });
 $("degrime").addEventListener("change", () => { if ($("degrime").checked) $("zclean").checked = false; });
-["pricing", "chem", "pie", "zclean", "degrime", "zunf", "hours", "share", "minvol", "mix"]
+["pricing", "chem", "pie", "zclean", "degrime", "zunf", "hours", "share", "minvol", "mix", "shards", "dust"]
   .forEach(id => $(id).addEventListener("change", () => { if (!$("marketPanel").hidden) run(false, true); }));
+["shards", "dust"].forEach(id => $(id).addEventListener("input", () => {
+  clearTimeout(typing); typing = setTimeout(() => run(false, true), 300);
+}));
 updateXpInfo();
 run(false);
 </script>
