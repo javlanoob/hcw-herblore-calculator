@@ -64,6 +64,9 @@
   table.items tr.net td { border-bottom: 0; font-weight: 600; }
   .wrap { overflow-x: auto; }
   .loss { color: var(--loss); } .profit { color: var(--profit); }
+  td.spike, td.drop { cursor: help; text-decoration: underline dotted; }
+  td.spike { color: #ff9f43; }
+  td.drop { color: #5fa8ff; }
   .note { color: #c9a050; font-size: 12px; margin-left: 4px; }
   tr.dim td { color: #5f5d58; }
   tr.dim td .note { color: #7a6a48; }
@@ -158,6 +161,7 @@
     </div>
   </div>
   <p class="summary" id="divineBest"></p>
+  <p class="muted small"><span style="color:#ff9f43">Orange</span> = price spike, <span style="color:#5fa8ff">blue</span> = drop vs 24h avg. Hover for details.</p>
   <div class="wrap">
     <table>
       <thead><tr>
@@ -313,7 +317,8 @@ async function loadGame(game, force) {
     const has = r && (r.avgHighPrice || r.avgLowPrice), lp = l && ((l.highTime || 0) >= (l.lowTime || 0) ? l.high : l.low);
     if (!has && !lp) continue;
     day[n] = { buy: has ? r.avgHighPrice || r.avgLowPrice : lp, sell: has ? r.avgLowPrice || r.avgHighPrice : lp,
-      vol: has ? (r.highPriceVolume || 0) + (r.lowPriceVolume || 0) : 0, last: lp || null, avg: !!has };
+      vol: has ? (r.highPriceVolume || 0) + (r.lowPriceVolume || 0) : 0, last: lp || null, avg: !!has,
+      mid: has ? ((r.avgHighPrice || r.avgLowPrice) + (r.avgLowPrice || r.avgHighPrice)) / 2 : null };
   }
   return cache[game] = { time: Date.now(), series, day };
 }
@@ -561,6 +566,15 @@ function renderMarket(m, s, curLvl) {
   $("marketPanel").hidden = false;
 }
 
+// Flag prices where the last sale is far off the 24h average.
+const SPIKE = 0.25;
+function moveCell(item, shown) {
+  if (!item.last || !item.mid) return `<td>${fmt(shown)}</td>`;
+  const ch = item.last / item.mid - 1;
+  if (Math.abs(ch) < SPIKE) return `<td>${fmt(shown)}</td>`;
+  const tip = `${ch > 0 ? "Spike" : "Drop"}: last sold ${fmt(item.last)} is ${Math.round(Math.abs(ch) * 100)}% ${ch > 0 ? "above" : "below"} the 24h average (${fmt(item.mid)})`;
+  return `<td class="${ch > 0 ? "spike" : "drop"}" title="${esc(tip)}">${fmt(shown)}</td>`;
+}
 function renderDivine(day, s, curLvl, m) {
   const P = s.pricing, reach = curLvl + (m.pieOk ? PIE_BOOST : 0);
   const total = Math.max(0, Math.floor(+$("crystal").value || 0)) * ($("crystalUnit").value === "shard" ? DUST_PER_SHARD : 1);
@@ -574,7 +588,7 @@ function renderDivine(day, s, curLvl, m) {
       const last = $("divPrice").value === "last";
       if (last ? !(a.last && b.last) : !(a.avg && b.avg)) continue;
       const buy = last ? a.last : price(a, "in", P), sell = last ? b.last : price(b, "out", P), per = (sell - buy - pieEach) / d;
-      if (!best || per > best.per) best = { d, buy, sell, per, vol: b.vol };
+      if (!best || per > best.per) best = { d, buy, sell, per, vol: b.vol, a, b };
     }
     return { div, level, best, boost: k > 0 && level <= reach };
   }).sort((x, y) => (y.best ? y.best.per : -Infinity) - (x.best ? x.best.per : -Infinity));
@@ -590,7 +604,7 @@ function renderDivine(day, s, curLvl, m) {
     const dim = level > reach;
     if (!b) return `<tr class="dim"><td class="l">${esc(div)}</td><td>${level}</td><td colspan="6" class="muted">${$("divPrice").value === "last" ? "no sales" : "no trades in 24h"}</td></tr>`;
     return `<tr class="${dim ? "dim" : ""}"><td class="l">${esc(div)}${boost ? `<span class="note">pie boost</span>` : ""}</td><td>${level}</td>
-      <td>${fmt(b.buy)}</td><td>${fmt(b.sell)}</td>
+      ${moveCell(b.a, b.buy)}${moveCell(b.b, b.sell)}
       <td class="${dim ? "" : b.per >= 0 ? "profit" : "loss"}"><b>${fmt(b.per)}</b></td><td>${gp(b.per * DUST_PER_SHARD)}</td><td>${total ? gp(b.per * total) : "–"}</td><td>${fmt(b.vol)}</td></tr>`;
   }).join("");
   $("divinePanel").hidden = false;
