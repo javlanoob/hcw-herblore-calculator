@@ -145,10 +145,6 @@
 <section id="divinePanel" hidden>
   <h2>Divine potions</h2>
   <p class="summary" id="divineBest"></p>
-  <div class="fields"><div>
-    <label for="dust">Crystal dust value (gp each)</label>
-    <input id="dust" type="number" min="0" value="0">
-  </div></div>
   <div class="wrap">
     <table>
       <thead><tr>
@@ -441,7 +437,7 @@ async function run(force, keepSkips) {
   if (running) { rerun = true; return; }
   running = true;
   const s = settings();
-  localStorage.setItem("herbcalc", JSON.stringify({ ...s, dust: $("dust").value, unitFrom: $("unitFrom").value, unitTo: $("unitTo").value, from: $("from").value, to: $("to").value }));
+  localStorage.setItem("herbcalc", JSON.stringify({ ...s, unitFrom: $("unitFrom").value, unitTo: $("unitTo").value, from: $("from").value, to: $("to").value }));
   try {
     const startXp = parsePoint("from"), targetXp = Math.min(parsePoint("to"), MAX_XP);
     const data = await loadGame(GAME, force);
@@ -550,13 +546,13 @@ function renderMarket(m, s, curLvl) {
 }
 
 function renderDivine(day, s, curLvl) {
-  const P = s.pricing, dust = Math.max(0, +$("dust").value || 0);
+  const P = s.pricing;
   const rows = DIVINES.map(([div, base, level]) => {
     let best = null;
     for (let d = 1; d <= 4; d++) {
       const a = day[`${base}(${d})`], b = day[`${div}(${d})`];
       if (!a || !b) continue;
-      const buy = price(a, "in", P), sell = price(b, "out", P), per = (sell - buy) / d - dust;
+      const buy = price(a, "in", P), sell = price(b, "out", P), per = (sell - buy) / d;
       if (!best || per > best.per) best = { d, buy, sell, per, vol: b.vol };
     }
     return { div, level, best };
@@ -581,7 +577,7 @@ try {
   const saved = JSON.parse(localStorage.getItem("herbcalc") || "null");
   if (saved) {
     if (saved.unit) saved.unitFrom = saved.unitTo = saved.unit;
-    for (const k of ["unitFrom", "unitTo", "from", "to", "pricing", "hours", "mix", "dust"]) if (saved[k] != null) $(k).value = saved[k];
+    for (const k of ["unitFrom", "unitTo", "from", "to", "pricing", "hours", "mix"]) if (saved[k] != null) $(k).value = saved[k];
     $("share").value = Math.round((saved.share ?? 0.1) * 100); $("minvol").value = saved.minVol ?? 500;
     $("chem").checked = !!saved.chem; $("pie").checked = !!saved.pie; $("zclean").checked = !!saved.zclean; $("degrime").checked = !!saved.degrime && !saved.zclean; $("zunf").checked = !!saved.zunf;
   }
@@ -599,7 +595,7 @@ for (const id of ["from", "to"]) {
 // Re-calculate instantly when a toggle/setting changes (prices are cached).
 $("zclean").addEventListener("change", () => { if ($("zclean").checked) $("degrime").checked = false; });
 $("degrime").addEventListener("change", () => { if ($("degrime").checked) $("zclean").checked = false; });
-["pricing", "chem", "pie", "zclean", "degrime", "zunf", "hours", "share", "minvol", "mix", "dust"]
+["pricing", "chem", "pie", "zclean", "degrime", "zunf", "hours", "share", "minvol", "mix"]
   .forEach(id => $(id).addEventListener("change", () => { if (!$("marketPanel").hidden) run(false, true); }));
 updateXpInfo();
 run(false);
