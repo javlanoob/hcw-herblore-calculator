@@ -152,6 +152,10 @@
         <select id="crystalUnit" aria-label="Crystal unit"><option value="shard" selected>Shards</option><option value="dust">Dust</option></select>
       </div>
     </div>
+    <div>
+      <label for="divPrice">Prices</label>
+      <select id="divPrice"><option value="avg" selected>24h average</option><option value="last">Last sold</option></select>
+    </div>
   </div>
   <p class="summary" id="divineBest"></p>
   <div class="wrap">
@@ -302,12 +306,14 @@ async function loadGame(game, force) {
   }
   await Promise.all(Array.from({ length: 6 }, worker));
   // Divine potions: every dose size, from one 24h snapshot of the whole market
-  const all = (await getJSON(`${API}/${game}/24h`)).data, day = {};
+  const [all, latest] = await Promise.all([getJSON(`${API}/${game}/24h`), getJSON(`${API}/${game}/latest`)]);
+  const day = {};
   for (const [div, base] of DIVINES) for (let d = 1; d <= 4; d++) for (const n of [`${div}(${d})`, `${base}(${d})`]) {
-    const r = all[ids[n.toLowerCase()]];
-    if (!r || !(r.avgHighPrice || r.avgLowPrice)) continue;
-    const buy = r.avgHighPrice || r.avgLowPrice, sell = r.avgLowPrice || r.avgHighPrice;
-    day[n] = { buy, sell, vol: (r.highPriceVolume || 0) + (r.lowPriceVolume || 0) };
+    const id = ids[n.toLowerCase()], r = all.data[id], l = latest.data[id];
+    const has = r && (r.avgHighPrice || r.avgLowPrice), lp = l && ((l.highTime || 0) >= (l.lowTime || 0) ? l.high : l.low);
+    if (!has && !lp) continue;
+    day[n] = { buy: has ? r.avgHighPrice || r.avgLowPrice : lp, sell: has ? r.avgLowPrice || r.avgHighPrice : lp,
+      vol: has ? (r.highPriceVolume || 0) + (r.lowPriceVolume || 0) : 0, last: lp || null, avg: !!has };
   }
   return cache[game] = { time: Date.now(), series, day };
 }
@@ -447,7 +453,7 @@ async function run(force, keepSkips) {
   if (running) { rerun = true; return; }
   running = true;
   const s = settings();
-  localStorage.setItem("herbcalc", JSON.stringify({ ...s, crystal: $("crystal").value, crystalUnit: $("crystalUnit").value, unitFrom: $("unitFrom").value, unitTo: $("unitTo").value, from: $("from").value, to: $("to").value }));
+  localStorage.setItem("herbcalc", JSON.stringify({ ...s, crystal: $("crystal").value, crystalUnit: $("crystalUnit").value, divPrice: $("divPrice").value, unitFrom: $("unitFrom").value, unitTo: $("unitTo").value, from: $("from").value, to: $("to").value }));
   try {
     const startXp = parsePoint("from"), targetXp = Math.min(parsePoint("to"), MAX_XP);
     const data = await loadGame(GAME, force);
@@ -565,7 +571,9 @@ function renderDivine(day, s, curLvl, m) {
     for (let d = 1; d <= 4; d++) {
       const a = day[`${base}(${d})`], b = day[`${div}(${d})`];
       if (!a || !b) continue;
-      const buy = price(a, "in", P), sell = price(b, "out", P), per = (sell - buy - pieEach) / d;
+      const last = $("divPrice").value === "last";
+      if (last ? !(a.last && b.last) : !(a.avg && b.avg)) continue;
+      const buy = last ? a.last : price(a, "in", P), sell = last ? b.last : price(b, "out", P), per = (sell - buy - pieEach) / d;
       if (!best || per > best.per) best = { d, buy, sell, per, vol: b.vol };
     }
     return { div, level, best, boost: k > 0 && level <= reach };
@@ -580,7 +588,7 @@ function renderDivine(day, s, curLvl, m) {
     : "No recent prices.";
   $("divine").innerHTML = rows.map(({ div, level, best: b, boost }) => {
     const dim = level > reach;
-    if (!b) return `<tr class="dim"><td class="l">${esc(div)}</td><td>${level}</td><td colspan="7" class="muted">no trades in 24h</td></tr>`;
+    if (!b) return `<tr class="dim"><td class="l">${esc(div)}</td><td>${level}</td><td colspan="7" class="muted">${$("divPrice").value === "last" ? "no sales" : "no trades in 24h"}</td></tr>`;
     return `<tr class="${dim ? "dim" : ""}"><td class="l">${esc(div)}${boost ? `<span class="note">pie boost</span>` : ""}</td><td>${level}</td><td>(${b.d})</td>
       <td>${fmt(b.buy)}</td><td>${fmt(b.sell)}</td>
       <td class="${dim ? "" : b.per >= 0 ? "profit" : "loss"}"><b>${fmt(b.per)}</b></td><td>${gp(b.per * DUST_PER_SHARD)}</td><td>${total ? gp(b.per * total) : "–"}</td><td>${fmt(b.vol)}</td></tr>`;
@@ -593,7 +601,7 @@ try {
   const saved = JSON.parse(localStorage.getItem("herbcalc") || "null");
   if (saved) {
     if (saved.unit) saved.unitFrom = saved.unitTo = saved.unit;
-    for (const k of ["unitFrom", "unitTo", "from", "to", "pricing", "hours", "mix", "crystal", "crystalUnit"]) if (saved[k] != null) $(k).value = saved[k];
+    for (const k of ["unitFrom", "unitTo", "from", "to", "pricing", "hours", "mix", "crystal", "crystalUnit", "divPrice"]) if (saved[k] != null) $(k).value = saved[k];
     $("share").value = Math.round((saved.share ?? 0.1) * 100); $("minvol").value = saved.minVol ?? 500;
     $("chem").checked = !!saved.chem; $("pie").checked = !!saved.pie; $("zclean").checked = !!saved.zclean; $("degrime").checked = !!saved.degrime && !saved.zclean; $("zunf").checked = !!saved.zunf;
   }
@@ -611,7 +619,7 @@ for (const id of ["from", "to"]) {
 // Re-calculate instantly when a toggle/setting changes (prices are cached).
 $("zclean").addEventListener("change", () => { if ($("zclean").checked) $("degrime").checked = false; });
 $("degrime").addEventListener("change", () => { if ($("degrime").checked) $("zclean").checked = false; });
-["pricing", "chem", "pie", "zclean", "degrime", "zunf", "hours", "share", "minvol", "mix", "crystalUnit"]
+["pricing", "chem", "pie", "zclean", "degrime", "zunf", "hours", "share", "minvol", "mix", "crystalUnit", "divPrice"]
   .forEach(id => $(id).addEventListener("change", () => { if (!$("marketPanel").hidden) run(false, true); }));
 ["crystal"].forEach(id => $(id).addEventListener("input", () => {
   clearTimeout(typing); typing = setTimeout(() => run(false, true), 300);
