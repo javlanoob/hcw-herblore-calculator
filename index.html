@@ -443,7 +443,7 @@ async function run(force, keepSkips) {
     const data = await loadGame(GAME, force);
     const m = buildOptions(data, s);
     renderMarket(m, s, levelFor(startXp));
-    renderDivine(data.day, s, levelFor(startXp));
+    renderDivine(data.day, s, levelFor(startXp), m);
     if (targetXp > startXp) {
       const usable = m.opts.filter(o => o.sellable);
       renderPlan(plan(startXp, targetXp, usable, m.pieOk, m.piePrice, s.mix), m, s, startXp, targetXp);
@@ -545,27 +545,29 @@ function renderMarket(m, s, curLvl) {
   $("marketPanel").hidden = false;
 }
 
-function renderDivine(day, s, curLvl) {
-  const P = s.pricing;
+function renderDivine(day, s, curLvl, m) {
+  const P = s.pricing, reach = curLvl + (m.pieOk ? PIE_BOOST : 0);
   const rows = DIVINES.map(([div, base, level]) => {
+    const k = Math.max(0, level - curLvl);   // levels short, covered by pie boosts
+    const pieEach = k ? m.piePrice / PIE_BITES / (s.mix / 60 * Math.max(PIE_BOOST + 0.5 - k, 0.5)) : 0;
     let best = null;
     for (let d = 1; d <= 4; d++) {
       const a = day[`${base}(${d})`], b = day[`${div}(${d})`];
       if (!a || !b) continue;
-      const buy = price(a, "in", P), sell = price(b, "out", P), per = (sell - buy) / d;
+      const buy = price(a, "in", P), sell = price(b, "out", P), per = (sell - buy - pieEach) / d;
       if (!best || per > best.per) best = { d, buy, sell, per, vol: b.vol };
     }
-    return { div, level, best };
+    return { div, level, best, boost: k > 0 && level <= reach };
   }).sort((x, y) => (y.best ? y.best.per : -Infinity) - (x.best ? x.best.per : -Infinity));
-  const top = rows.find(r => r.best && r.level <= curLvl);
-  $("divineBest").innerHTML = curLvl < 70 ? `Divine potions need level 70.`
-    : top ? `Best at level ${curLvl}: <b>${esc(top.div)}(${top.best.d})</b>, ` +
+  const top = rows.find(r => r.best && r.level <= reach);
+  $("divineBest").innerHTML = reach < 70 ? `Divine potions need level 70.`
+    : top ? `Best at level ${curLvl}: <b>${esc(top.div)}(${top.best.d})</b>${top.boost ? " (pie boost)" : ""}, ` +
       `<b class="${top.best.per >= 0 ? "profit" : "loss"}">${gp(Math.abs(top.best.per))}</b> ${top.best.per >= 0 ? "profit" : "loss"} per dose`
     : "No recent prices.";
-  $("divine").innerHTML = rows.map(({ div, level, best: b }) => {
-    const dim = level > curLvl;
+  $("divine").innerHTML = rows.map(({ div, level, best: b, boost }) => {
+    const dim = level > reach;
     if (!b) return `<tr class="dim"><td class="l">${esc(div)}</td><td>${level}</td><td colspan="5" class="muted">no trades in 24h</td></tr>`;
-    return `<tr class="${dim ? "dim" : ""}"><td class="l">${esc(div)}</td><td>${level}</td><td>(${b.d})</td>
+    return `<tr class="${dim ? "dim" : ""}"><td class="l">${esc(div)}${boost ? `<span class="note">pie boost</span>` : ""}</td><td>${level}</td><td>(${b.d})</td>
       <td>${fmt(b.buy)}</td><td>${fmt(b.sell)}</td>
       <td class="${dim ? "" : b.per >= 0 ? "profit" : "loss"}"><b>${fmt(b.per)}</b></td><td>${fmt(b.vol)}</td></tr>`;
   }).join("");
