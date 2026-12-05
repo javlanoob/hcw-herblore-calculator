@@ -604,7 +604,7 @@ function renderDivine(day, s, curLvl, m) {
   $("divineBest").innerHTML = reach < 70 ? `Divine potions need level 70.`
     : top ? `Best at level ${curLvl}: <b>${link(`${top.div}(4)`, `${top.div}(4)`)}</b>${top.boost ? " (pie boost)" : ""}, ` +
       `<b class="${top.best.per >= 0 ? "profit" : "loss"}">${gp(Math.abs(top.best.per))}</b> ${top.best.per >= 0 ? "profit" : "loss"} per dust (${gp(Math.abs(top.best.per * DUST_PER_SHARD))} per shard)` +
-      (total ? `<br>${fmt(total)} dust → ${fmt(Math.ceil(total / top.best.d))} × (${top.best.d}): ` +
+      (total ? `<br>${fmt(total)} dust → ${fmt(Math.ceil(total / top.best.d))} × ${esc(top.div)}(4): ` +
         `<b class="${top.best.per >= 0 ? "profit" : "loss"}">${gp(Math.abs(top.best.per * total))}</b> ${top.best.per >= 0 ? "profit" : "loss"} · ${fmt(total * 0.5)} xp` +
         ` · ~${(total / top.best.d / Math.max(1, top.best.vol * s.share)).toFixed(1)} days to sell` : "")
     : "No recent prices.";
