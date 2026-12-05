@@ -22,6 +22,8 @@
   .small { font-size: 13px; }
   .num, td.num { font-variant-numeric: tabular-nums; }
   a { color: var(--accent); }
+  a.item { color: inherit; text-decoration: underline dotted 1px; text-underline-offset: 3px; }
+  a.item:hover { color: var(--accent); text-decoration-style: solid; }
 
   form { margin-top: 18px; }
   .fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 14px; }
@@ -280,6 +282,11 @@ function setUnit(id, convert) {
 }
 
 // ---------------------------------------------------------------- data
+let ITEM_IDS = {};   // lowercased item name -> id
+const link = (name, text = name) => {
+  const id = ITEM_IDS[name.toLowerCase()];
+  return id == null ? esc(text) : `<a class="item" href="https://prices.runescape.wiki/osrs-hc/item/${id}" target="_blank" rel="noopener">${esc(text)}</a>`;
+};
 const cache = {};   // game -> {time, mapping, series: {id: json}}
 async function getJSON(url) {
   for (let i = 0; i < 3; i++) {
@@ -297,6 +304,7 @@ async function loadGame(game, force) {
   const mapping = await getJSON(`${API}/${game}/mapping`);
   const ids = {};
   mapping.forEach(m => ids[m.name.toLowerCase()] = m.id);
+  ITEM_IDS = ids;
   const names = [...needed];
   const series = {};
   let done = 0;
@@ -483,7 +491,7 @@ async function run(force, keepSkips) {
 function renderPlan(steps, m, s, startXp, targetXp) {
   const tot = { n: 0, spent: 0, back: 0, amulets: 0, pies: 0, days: 0 };
   const row = (item, qty, each, cls = "") =>
-    `<tr class="${cls}"><td class="l">${esc(item)}</td><td>${fmt(qty)}</td><td>${fmt(each)}</td><td>${gp(qty * each)}</td></tr>`;
+    `<tr class="${cls}"><td class="l">${item}</td><td>${fmt(qty)}</td><td>${fmt(each)}</td><td>${gp(qty * each)}</td></tr>`;
   const html = steps.map((st, i) => {
     const o = st.o, n = st.n;
     const amulets = s.chem ? Math.ceil(n * m.amuletsPP) : 0;
@@ -497,19 +505,19 @@ function renderPlan(steps, m, s, startXp, targetXp) {
     if (pies) notes.push(`boost first ${fmt(st.boosted)}`);
     if (o.cv > 0.05) notes.push(`±${Math.round(o.cv * 100)}% price`);
     return `
-      <h3>${steps.length > 1 ? `${i + 1}. ` : ""}${esc(o.name)} <span class="muted">${levelFor(st.fromXp)}–${levelFor(st.toXp)}</span>
+      <h3>${steps.length > 1 ? `${i + 1}. ` : ""}${link(`${o.name}(4)`, o.name)} <span class="muted">${levelFor(st.fromXp)}–${levelFor(st.toXp)}</span>
         <span class="nav"><button type="button" class="plain back" data-i="${i}"${skips.some(sk => sk.lvls.some(l => st.lvls.includes(l))) ? "" : " disabled"}>‹ Back</button><button type="button" class="plain next" data-i="${i}"${st.hasNext ? "" : " disabled"}>Next ›</button></span></h3>
       <div class="muted small">${(st.eff / (n * o.xp)).toFixed(2)} gp/xp · ~${isFinite(days) ? days.toFixed(1) : "?"} days to sell${notes.length ? " · " + esc(notes.join(" · ")) : ""}</div>
       <table class="items">
         <thead><tr><th class="l">Item</th><th>Qty</th><th>Each</th><th>Total</th></tr></thead>
         <tbody>
-          ${row(o.herb, n, o.herbPrice)}
-          ${row(o.sec, n, o.secPrice)}
-          ${row("Vial of water", n, m.vialPrice)}
-          ${amulets ? row("Amulet of chemistry", amulets, m.amuletPrice) : ""}
-          ${pies ? row("Botanical pie", pies, m.piePrice) : ""}
-          ${o.fee ? row(o.feeLabel, n, o.fee) : ""}
-          ${row(`Sell: ${o.name}(4)`, sell4, o.p4Price, "sell")}
+          ${row(link(o.herb), n, o.herbPrice)}
+          ${row(link(o.sec), n, o.secPrice)}
+          ${row(link("Vial of water"), n, m.vialPrice)}
+          ${amulets ? row(link("Amulet of chemistry"), amulets, m.amuletPrice) : ""}
+          ${pies ? row(link("Botanical pie"), pies, m.piePrice) : ""}
+          ${o.fee ? row(esc(o.feeLabel), n, o.fee) : ""}
+          ${row("Sell: " + link(`${o.name}(4)`), sell4, o.p4Price, "sell")}
           <tr class="net"><td class="l">${lost >= 0 ? "Cost" : "Profit"}</td><td></td><td></td>
             <td class="${lost >= 0 ? "loss" : "profit"}">${gp(Math.abs(lost))}</td></tr>
         </tbody>
@@ -555,7 +563,7 @@ function renderMarket(m, s, curLvl) {
     const dim = !o.sellable || o.level > curLvl + (m.pieOk ? PIE_BOOST : 0);
     const notes = (!o.sellable ? `<span class="note">low volume</span>` : "") +
                   (o.cv > 0.05 ? `<span class="note">±${Math.round(o.cv * 100)}%</span>` : "");
-    return `<tr class="${dim ? "dim" : ""}"><td>${i + 1}</td><td class="l">${esc(o.name)}${notes}</td><td>${o.level}</td>
+    return `<tr class="${dim ? "dim" : ""}"><td>${i + 1}</td><td class="l">${link(`${o.name}(4)`, o.name)}${notes}</td><td>${o.level}</td>
       <td>${o.xp.toFixed(1)}</td><td>${fmt(o.cost)}</td><td>${fmt(o.revenue)}</td>
       <td class="${dim ? "" : (o.revenue - o.cost >= 0 ? "profit" : "loss")}">${fmt(o.revenue - o.cost)}</td>
       <td><b>${o.gpxp.toFixed(2)}</b></td><td>${fmt(o.vol4)}</td><td>${fmt(o.perDay * o.xp)}</td></tr>`;
@@ -594,7 +602,7 @@ function renderDivine(day, s, curLvl, m) {
   }).sort((x, y) => (y.best ? y.best.per : -Infinity) - (x.best ? x.best.per : -Infinity));
   const top = rows.find(r => r.best && r.level <= reach);
   $("divineBest").innerHTML = reach < 70 ? `Divine potions need level 70.`
-    : top ? `Best at level ${curLvl}: <b>${esc(top.div)}(${top.best.d})</b>${top.boost ? " (pie boost)" : ""}, ` +
+    : top ? `Best at level ${curLvl}: <b>${link(`${top.div}(4)`, `${top.div}(4)`)}</b>${top.boost ? " (pie boost)" : ""}, ` +
       `<b class="${top.best.per >= 0 ? "profit" : "loss"}">${gp(Math.abs(top.best.per))}</b> ${top.best.per >= 0 ? "profit" : "loss"} per dust (${gp(Math.abs(top.best.per * DUST_PER_SHARD))} per shard)` +
       (total ? `<br>${fmt(total)} dust → ${fmt(Math.ceil(total / top.best.d))} × (${top.best.d}): ` +
         `<b class="${top.best.per >= 0 ? "profit" : "loss"}">${gp(Math.abs(top.best.per * total))}</b> ${top.best.per >= 0 ? "profit" : "loss"} · ${fmt(total * 0.5)} xp` +
@@ -602,8 +610,8 @@ function renderDivine(day, s, curLvl, m) {
     : "No recent prices.";
   $("divine").innerHTML = rows.map(({ div, level, best: b, boost }) => {
     const dim = level > reach;
-    if (!b) return `<tr class="dim"><td class="l">${esc(div)}</td><td>${level}</td><td colspan="6" class="muted">${$("divPrice").value === "last" ? "no sales" : "no trades in 24h"}</td></tr>`;
-    return `<tr class="${dim ? "dim" : ""}"><td class="l">${esc(div)}${boost ? `<span class="note">pie boost</span>` : ""}</td><td>${level}</td>
+    if (!b) return `<tr class="dim"><td class="l">${link(`${div}(4)`, div)}</td><td>${level}</td><td colspan="6" class="muted">${$("divPrice").value === "last" ? "no sales" : "no trades in 24h"}</td></tr>`;
+    return `<tr class="${dim ? "dim" : ""}"><td class="l">${link(`${div}(4)`, div)}${boost ? `<span class="note">pie boost</span>` : ""}</td><td>${level}</td>
       ${moveCell(b.a, b.buy)}${moveCell(b.b, b.sell)}
       <td class="${dim ? "" : b.per >= 0 ? "profit" : "loss"}"><b>${fmt(b.per)}</b></td><td>${gp(b.per * DUST_PER_SHARD)}</td><td>${total ? gp(b.per * total) : "–"}</td><td>${fmt(b.vol)}</td></tr>`;
   }).join("");
