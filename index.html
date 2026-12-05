@@ -159,15 +159,15 @@
     </div>
     <div>
       <label for="divPrice">Prices</label>
-      <select id="divPrice"><option value="avg" selected>24h average</option><option value="last">Last sold</option></select>
+      <select id="divPrice"><option value="avg" selected>6h average</option><option value="last">Last sold</option></select>
     </div>
   </div>
   <p class="summary" id="divineBest"></p>
-  <p class="muted small"><span style="color:#ff9f43">Orange</span> = price spike, <span style="color:#5fa8ff">blue</span> = drop vs 24h avg. Hover for details.</p>
+  <p class="muted small"><span style="color:#ff9f43">Orange</span> = price spike, <span style="color:#5fa8ff">blue</span> = drop vs 6h avg. Hover for details.</p>
   <div class="wrap">
     <table>
       <thead><tr>
-        <th class="l">Potion</th><th>Level</th><th>Buy (4)</th><th>Sells for (4)</th>
+        <th class="l">Potion</th><th>Level</th><th>Buy Normal</th><th>Sell Divine</th>
         <th>Profit /dust</th><th>Profit /shard</th><th>Total</th><th>Sold/day</th>
       </tr></thead>
       <tbody id="divine"></tbody>
@@ -317,15 +317,15 @@ async function loadGame(game, force) {
     }
   }
   await Promise.all(Array.from({ length: 6 }, worker));
-  // Divine potions: every dose size, from one 24h snapshot of the whole market
-  const [all, latest] = await Promise.all([getJSON(`${API}/${game}/24h`), getJSON(`${API}/${game}/latest`)]);
+  // Divine potions: 6h average prices, 24h volume, and the last sale, from whole-market snapshots
+  const [all, dayAll, latest] = await Promise.all(["6h", "24h", "latest"].map(e => getJSON(`${API}/${game}/${e}`)));
   const day = {};
   for (const [div, base] of DIVINES) for (const d of [4]) for (const n of [`${div}(${d})`, `${base}(${d})`]) {
-    const id = ids[n.toLowerCase()], r = all.data[id], l = latest.data[id];
+    const id = ids[n.toLowerCase()], r = all.data[id], v = dayAll.data[id], l = latest.data[id];
     const has = r && (r.avgHighPrice || r.avgLowPrice), lp = l && ((l.highTime || 0) >= (l.lowTime || 0) ? l.high : l.low);
     if (!has && !lp) continue;
     day[n] = { buy: has ? r.avgHighPrice || r.avgLowPrice : lp, sell: has ? r.avgLowPrice || r.avgHighPrice : lp,
-      vol: has ? (r.highPriceVolume || 0) + (r.lowPriceVolume || 0) : 0, last: lp || null, avg: !!has,
+      vol: v ? (v.highPriceVolume || 0) + (v.lowPriceVolume || 0) : 0, last: lp || null, avg: !!has,
       mid: has ? ((r.avgHighPrice || r.avgLowPrice) + (r.avgLowPrice || r.avgHighPrice)) / 2 : null };
   }
   return cache[game] = { time: Date.now(), series, day };
@@ -574,13 +574,13 @@ function renderMarket(m, s, curLvl) {
   $("marketPanel").hidden = false;
 }
 
-// Flag prices where the last sale is far off the 24h average.
+// Flag prices where the last sale is far off the 6h average.
 const SPIKE = 0.25;
 function moveCell(item, shown) {
   if (!item.last || !item.mid) return `<td>${fmt(shown)}</td>`;
   const ch = item.last / item.mid - 1;
   if (Math.abs(ch) < SPIKE) return `<td>${fmt(shown)}</td>`;
-  const tip = `${ch > 0 ? "Spike" : "Drop"}: last sold ${fmt(item.last)} is ${Math.round(Math.abs(ch) * 100)}% ${ch > 0 ? "above" : "below"} the 24h average (${fmt(item.mid)})`;
+  const tip = `${ch > 0 ? "Spike" : "Drop"}: last sold ${fmt(item.last)} is ${Math.round(Math.abs(ch) * 100)}% ${ch > 0 ? "above" : "below"} the 6h average (${fmt(item.mid)})`;
   return `<td class="${ch > 0 ? "spike" : "drop"}" title="${esc(tip)}">${fmt(shown)}</td>`;
 }
 function renderDivine(day, s, curLvl, m) {
@@ -610,7 +610,7 @@ function renderDivine(day, s, curLvl, m) {
     : "No recent prices.";
   $("divine").innerHTML = rows.map(({ div, level, best: b, boost }) => {
     const dim = level > reach;
-    if (!b) return `<tr class="dim"><td class="l">${link(`${div}(4)`, div)}</td><td>${level}</td><td colspan="6" class="muted">${$("divPrice").value === "last" ? "no sales" : "no trades in 24h"}</td></tr>`;
+    if (!b) return `<tr class="dim"><td class="l">${link(`${div}(4)`, div)}</td><td>${level}</td><td colspan="6" class="muted">${$("divPrice").value === "last" ? "no sales" : "no trades in 6h"}</td></tr>`;
     return `<tr class="${dim ? "dim" : ""}"><td class="l">${link(`${div}(4)`, div)}${boost ? `<span class="note">pie boost</span>` : ""}</td><td>${level}</td>
       ${moveCell(b.a, b.buy)}${moveCell(b.b, b.sell)}
       <td class="${dim ? "" : b.per >= 0 ? "profit" : "loss"}"><b>${fmt(b.per)}</b></td><td>${gp(b.per * DUST_PER_SHARD)}</td><td>${total ? gp(b.per * total) : "–"}</td><td>${fmt(b.vol)}</td></tr>`;
