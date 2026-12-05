@@ -191,7 +191,7 @@
 </section>
 
 <footer>
-  <p>XP includes cleaning: full by hand, half with Degrime (2 nature + 4 earth per 27 herbs), none if Zahur cleans. Chemistry ≈ 1 amulet per 100 potions. Pies are only used when cheaper.</p>
+  <p>XP includes cleaning: full by hand, half with Degrime (2 nature + 4 earth per 27 herbs), none if Zahur cleans. Chemistry ≈ 1 amulet per 100 potions. Pies are only used when cheaper. Brews use empty bird nests crushed by Wesley in Nardah (50 gp).</p>
   <p>Prices: <a href="https://prices.runescape.wiki/osrs-hc" target="_blank" rel="noopener">OSRS Wiki</a>. Not affiliated with Jagex.</p>
 </footer>
 
@@ -202,6 +202,7 @@ const CACHE_MS = 10 * 60 * 1000;
 const GAME = "osrs-hc";   // hardcore worlds GE (no tax)
 const CHEM_PROC = 0.05, CHEM_CHARGES = 5;
 const ZAHUR_CLEAN = 200, ZAHUR_UNF = 200, DEGRIME_HERBS = 27;
+const CRUSH = { "Bird nest (empty)": 50 };   // Wesley in Nardah crushes secondaries
 const PIE_BOOST = 4, PIE_BITES = 2;
 const VIAL_W = "Vial of water", VIAL = "Vial", AMULET = "Amulet of chemistry", PIE = "Botanical pie", NATURE = "Nature rune", EARTH = "Earth rune";
 
@@ -238,7 +239,7 @@ const RECIPES = [
   ["Magic potion", 76, 172.5, "Grimy lantadyme", "Potato cactus"],
   ["Zamorak brew", 78, 175.0, "Grimy torstol", "Jangerberries"],
   ["Prayer regeneration potion", 80, 162.5, "Grimy huasca", "Aldarium"],
-  ["Saradomin brew", 81, 180.0, "Grimy toadflax", "Crushed nest"],
+  ["Saradomin brew", 81, 180.0, "Grimy toadflax", "Bird nest (empty)"],
   ["Ancient brew", 85, 190.0, "Grimy dwarf weed", "Nihil dust"],
   ["Menaphite remedy", 88, 200.0, "Grimy dwarf weed", "Lily of the sands"],
 ];
@@ -379,7 +380,8 @@ function buildOptions(data, s) {
     const [hlvl, cxp] = HERBS[herbName];
     const p4 = st[name + "(4)"], herb = st[herbName], sec = st[secName];
     if (!(p4 && herb && sec && vial)) { skipped.push(name); continue; }
-    const fee = (s.zclean ? ZAHUR_CLEAN : 0) + (s.zunf ? ZAHUR_UNF : 0) + runes;
+    const crush = CRUSH[secName] || 0;
+    const fee = (s.zclean ? ZAHUR_CLEAN : 0) + (s.zunf ? ZAHUR_UNF : 0) + runes + crush;
     let cost = price(herb, "in", P) + price(sec, "in", P) + price(vial, "in", P) + fee;
     if (s.chem && amulet) cost += amuletsPP * price(amulet, "in", P);
     const s4 = price(p4, "out", P);
@@ -387,7 +389,7 @@ function buildOptions(data, s) {
     if (empty) { const ev = price(empty, "out", P); revenue += (1 - doses / 4) * ev; }
     const xp = (s.zclean ? 0 : degrime ? cxp / 2 : cxp) + pxp;
     const perDay = Math.min(p4.vol * s.share * 4 / doses, herb.vol * s.share, sec.vol * s.share);
-    opts.push({ name, level: s.zclean ? plvl : Math.max(plvl, hlvl), xp, fee, feeLabel, cost, revenue, net: cost - revenue,
+    opts.push({ name, level: s.zclean ? plvl : Math.max(plvl, hlvl), xp, fee, feeLabel: [feeLabel, crush && "Wesley crushing"].filter(Boolean).join(" + "), cost, revenue, net: cost - revenue,
       gpxp: (cost - revenue) / xp, herb: herbName, sec: secName,
       herbPrice: price(herb, "in", P), secPrice: price(sec, "in", P), p4Price: s4,
       vol4: p4.vol, cv: p4.cv, perDay, sellable: p4.vol >= s.minVol });
