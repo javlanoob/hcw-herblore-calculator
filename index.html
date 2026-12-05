@@ -161,7 +161,7 @@
   <div class="wrap">
     <table>
       <thead><tr>
-        <th class="l">Potion</th><th>Level</th><th>Best dose</th><th>Buy</th><th>Sells for</th>
+        <th class="l">Potion</th><th>Level</th><th>Buy (4)</th><th>Sells for (4)</th>
         <th>Profit /dust</th><th>Profit /shard</th><th>Total</th><th>Sold/day</th>
       </tr></thead>
       <tbody id="divine"></tbody>
@@ -308,7 +308,7 @@ async function loadGame(game, force) {
   // Divine potions: every dose size, from one 24h snapshot of the whole market
   const [all, latest] = await Promise.all([getJSON(`${API}/${game}/24h`), getJSON(`${API}/${game}/latest`)]);
   const day = {};
-  for (const [div, base] of DIVINES) for (let d = 1; d <= 4; d++) for (const n of [`${div}(${d})`, `${base}(${d})`]) {
+  for (const [div, base] of DIVINES) for (const d of [4]) for (const n of [`${div}(${d})`, `${base}(${d})`]) {
     const id = ids[n.toLowerCase()], r = all.data[id], l = latest.data[id];
     const has = r && (r.avgHighPrice || r.avgLowPrice), lp = l && ((l.highTime || 0) >= (l.lowTime || 0) ? l.high : l.low);
     if (!has && !lp) continue;
@@ -568,7 +568,7 @@ function renderDivine(day, s, curLvl, m) {
     const k = Math.max(0, level - curLvl);   // levels short, covered by pie boosts
     const pieEach = k ? m.piePrice / PIE_BITES / (s.mix / 60 * Math.max(PIE_BOOST + 0.5 - k, 0.5)) : 0;
     let best = null;
-    for (let d = 1; d <= 4; d++) {
+    for (const d of [4]) {
       const a = day[`${base}(${d})`], b = day[`${div}(${d})`];
       if (!a || !b) continue;
       const last = $("divPrice").value === "last";
@@ -588,8 +588,8 @@ function renderDivine(day, s, curLvl, m) {
     : "No recent prices.";
   $("divine").innerHTML = rows.map(({ div, level, best: b, boost }) => {
     const dim = level > reach;
-    if (!b) return `<tr class="dim"><td class="l">${esc(div)}</td><td>${level}</td><td colspan="7" class="muted">${$("divPrice").value === "last" ? "no sales" : "no trades in 24h"}</td></tr>`;
-    return `<tr class="${dim ? "dim" : ""}"><td class="l">${esc(div)}${boost ? `<span class="note">pie boost</span>` : ""}</td><td>${level}</td><td>(${b.d})</td>
+    if (!b) return `<tr class="dim"><td class="l">${esc(div)}</td><td>${level}</td><td colspan="6" class="muted">${$("divPrice").value === "last" ? "no sales" : "no trades in 24h"}</td></tr>`;
+    return `<tr class="${dim ? "dim" : ""}"><td class="l">${esc(div)}${boost ? `<span class="note">pie boost</span>` : ""}</td><td>${level}</td>
       <td>${fmt(b.buy)}</td><td>${fmt(b.sell)}</td>
       <td class="${dim ? "" : b.per >= 0 ? "profit" : "loss"}"><b>${fmt(b.per)}</b></td><td>${gp(b.per * DUST_PER_SHARD)}</td><td>${total ? gp(b.per * total) : "–"}</td><td>${fmt(b.vol)}</td></tr>`;
   }).join("");
