@@ -149,7 +149,7 @@
     <table>
       <thead><tr>
         <th class="l">Potion</th><th>Level</th><th>Best dose</th><th>Buy</th><th>Sells for</th>
-        <th>Profit /dose</th><th>Sold/day</th>
+        <th>Profit /dust</th><th>Profit /shard</th><th>Sold/day</th>
       </tr></thead>
       <tbody id="divine"></tbody>
     </table>
@@ -225,6 +225,7 @@ const RECIPES = [
 ];
 
 // [divine potion, base potion, level]; 1 crystal dust + 0.5 xp per dose
+const DUST_PER_SHARD = 10;
 const DIVINES = [
   ["Divine super attack potion", "Super attack", 70], ["Divine super strength potion", "Super strength", 70],
   ["Divine super defence potion", "Super defence", 70], ["Divine ranging potion", "Ranging potion", 74],
@@ -562,14 +563,14 @@ function renderDivine(day, s, curLvl, m) {
   const top = rows.find(r => r.best && r.level <= reach);
   $("divineBest").innerHTML = reach < 70 ? `Divine potions need level 70.`
     : top ? `Best at level ${curLvl}: <b>${esc(top.div)}(${top.best.d})</b>${top.boost ? " (pie boost)" : ""}, ` +
-      `<b class="${top.best.per >= 0 ? "profit" : "loss"}">${gp(Math.abs(top.best.per))}</b> ${top.best.per >= 0 ? "profit" : "loss"} per dose`
+      `<b class="${top.best.per >= 0 ? "profit" : "loss"}">${gp(Math.abs(top.best.per))}</b> ${top.best.per >= 0 ? "profit" : "loss"} per dust (${gp(Math.abs(top.best.per * DUST_PER_SHARD))} per shard)`
     : "No recent prices.";
   $("divine").innerHTML = rows.map(({ div, level, best: b, boost }) => {
     const dim = level > reach;
-    if (!b) return `<tr class="dim"><td class="l">${esc(div)}</td><td>${level}</td><td colspan="5" class="muted">no trades in 24h</td></tr>`;
+    if (!b) return `<tr class="dim"><td class="l">${esc(div)}</td><td>${level}</td><td colspan="6" class="muted">no trades in 24h</td></tr>`;
     return `<tr class="${dim ? "dim" : ""}"><td class="l">${esc(div)}${boost ? `<span class="note">pie boost</span>` : ""}</td><td>${level}</td><td>(${b.d})</td>
       <td>${fmt(b.buy)}</td><td>${fmt(b.sell)}</td>
-      <td class="${dim ? "" : b.per >= 0 ? "profit" : "loss"}"><b>${fmt(b.per)}</b></td><td>${fmt(b.vol)}</td></tr>`;
+      <td class="${dim ? "" : b.per >= 0 ? "profit" : "loss"}"><b>${fmt(b.per)}</b></td><td>${gp(b.per * DUST_PER_SHARD)}</td><td>${fmt(b.vol)}</td></tr>`;
   }).join("");
   $("divinePanel").hidden = false;
 }
