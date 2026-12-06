@@ -109,6 +109,8 @@
   </div>
   <div class="checks">
     <label><input id="chem" type="checkbox"> Amulet of chemistry</label>
+    <label><input id="alch" type="checkbox"> Alchemist's amulet</label>
+    <label><input id="goggles" type="checkbox"> Prescription goggles</label>
     <label><input id="pie" type="checkbox"> Boost with botanical pies</label>
     <label><input id="degrime" type="checkbox"> Degrime spell (half cleaning xp)</label>
     <label><input id="zclean" type="checkbox"> Zahur cleans herbs (200 gp)</label>
@@ -191,7 +193,7 @@
 </section>
 
 <footer>
-  <p>XP includes cleaning: full by hand, half with Degrime (2 nature + 4 earth per 27 herbs), none if Zahur cleans. Chemistry ≈ 1 amulet per 100 potions. Pies are only used when cheaper. Brews use empty bird nests crushed by Wesley in Nardah (50 gp).</p>
+  <p>XP includes cleaning: full by hand, half with Degrime (2 nature + 4 earth per 27 herbs), none if Zahur cleans. Chemistry ≈ 1 amulet per 100 potions; alchemist's amulet ≈ 1 per 67 (charged with chemistry amulets). Goggles save 10% of secondaries. Pies are only used when cheaper. Brews use empty bird nests crushed by Wesley in Nardah (50 gp).</p>
   <p>Prices: <a href="https://prices.runescape.wiki/osrs-hc" target="_blank" rel="noopener">OSRS Wiki</a>. Not affiliated with Jagex.</p>
 </footer>
 
@@ -201,6 +203,9 @@ const API = "https://prices.runescape.wiki/api/v2";
 const CACHE_MS = 10 * 60 * 1000;
 const GAME = "osrs-hc";   // hardcore worlds GE (no tax)
 const CHEM_PROC = 0.05, CHEM_CHARGES = 5;
+// Mastering Mixology: alchemist's amulet 15% extra dose (10 charges per amulet of chemistry),
+// prescription goggles 10% chance to save the secondary
+const ALCH_PROC = 0.15, ALCH_CHARGES = 10, GOGGLES_SAVE = 0.1;
 const ZAHUR_CLEAN = 200, ZAHUR_UNF = 200, DEGRIME_HERBS = 27;
 const CRUSH = { "Bird nest (empty)": 50 };   // Wesley in Nardah crushes secondaries
 const PIE_BOOST = 4, PIE_BITES = 2;
@@ -367,10 +372,13 @@ function buildOptions(data, s) {
   const st = {};
   for (const [name, json] of Object.entries(data.series)) { const x = itemStats(json, s.hours); if (x) st[name] = x; }
   const P = s.pricing, vial = st[VIAL_W], empty = st[VIAL], amulet = st[AMULET], pie = st[PIE];
-  const doses = 3 + (s.chem ? CHEM_PROC : 0);
-  const amuletsPP = s.chem ? CHEM_PROC / CHEM_CHARGES : 0;
+  const amu = s.alch || s.chem;
+  const proc = s.alch ? ALCH_PROC : s.chem ? CHEM_PROC : 0;
+  const doses = 3 + proc;
+  const amuletsPP = s.alch ? ALCH_PROC / ALCH_CHARGES : s.chem ? CHEM_PROC / CHEM_CHARGES : 0;
+  const secShare = s.goggles ? 1 - GOGGLES_SAVE : 1;
   const warnings = [];
-  if (s.chem && !amulet) warnings.push("No recent Amulet of chemistry price; amulet cost left out.");
+  if (amu && !amulet) warnings.push("No recent Amulet of chemistry price; amulet cost left out.");
   if (s.pie && !pie) warnings.push("No recent Botanical pie price; pie boosts disabled.");
   const degrime = s.degrime && !s.zclean;
   const runes = degrime ? (2 * (st[NATURE] ? price(st[NATURE], "in", P) : 0) + 4 * (st[EARTH] ? price(st[EARTH], "in", P) : 0)) / DEGRIME_HERBS : 0;
@@ -381,20 +389,20 @@ function buildOptions(data, s) {
     const p4 = st[name + "(4)"], herb = st[herbName], sec = st[secName];
     if (!(p4 && herb && sec && vial)) { skipped.push(name); continue; }
     const crush = CRUSH[secName] || 0;
-    const fee = (s.zclean ? ZAHUR_CLEAN : 0) + (s.zunf ? ZAHUR_UNF : 0) + runes + crush;
-    let cost = price(herb, "in", P) + price(sec, "in", P) + price(vial, "in", P) + fee;
-    if (s.chem && amulet) cost += amuletsPP * price(amulet, "in", P);
+    const fee = (s.zclean ? ZAHUR_CLEAN : 0) + (s.zunf ? ZAHUR_UNF : 0) + runes + crush * secShare;
+    let cost = price(herb, "in", P) + price(sec, "in", P) * secShare + price(vial, "in", P) + fee;
+    if (amu && amulet) cost += amuletsPP * price(amulet, "in", P);
     const s4 = price(p4, "out", P);
     let revenue = doses / 4 * s4;
     if (empty) { const ev = price(empty, "out", P); revenue += (1 - doses / 4) * ev; }
     const xp = (s.zclean ? 0 : degrime ? cxp / 2 : cxp) + pxp;
-    const perDay = Math.min(p4.vol * s.share * 4 / doses, herb.vol * s.share, sec.vol * s.share);
+    const perDay = Math.min(p4.vol * s.share * 4 / doses, herb.vol * s.share, sec.vol * s.share / secShare);
     opts.push({ name, level: s.zclean ? plvl : Math.max(plvl, hlvl), xp, fee, feeLabel: [feeLabel, crush && "Wesley crushing"].filter(Boolean).join(" + "), cost, revenue, net: cost - revenue,
       gpxp: (cost - revenue) / xp, herb: herbName, sec: secName,
       herbPrice: price(herb, "in", P), secPrice: price(sec, "in", P), p4Price: s4,
       vol4: p4.vol, cv: p4.cv, perDay, sellable: p4.vol >= s.minVol });
   }
-  return { opts, skipped, warnings, doses, amuletsPP,
+  return { opts, skipped, warnings, doses, amuletsPP, secShare,
     amuletPrice: amulet ? price(amulet, "in", P) : 0,
     piePrice: pie ? price(pie, "in", P) : 0, vialPrice: price(vial, "in", P), pieOk: s.pie && !!pie };
 }
@@ -449,7 +457,7 @@ function setStatus(t, err) { $("status").innerHTML = err ? `<span class="err">${
 function settings() {
   return {
     pricing: $("pricing").value,
-    chem: $("chem").checked, pie: $("pie").checked, zclean: $("zclean").checked, degrime: $("degrime").checked, zunf: $("zunf").checked,
+    chem: $("chem").checked, alch: $("alch").checked, goggles: $("goggles").checked, pie: $("pie").checked, zclean: $("zclean").checked, degrime: $("degrime").checked, zunf: $("zunf").checked,
     hours: Math.min(24, Math.max(1, +$("hours").value || 6)),
     share: Math.min(1, Math.max(0.01, (+$("share").value || 10) / 100)),
     minVol: Math.max(0, +$("minvol").value || 0), mix: Math.max(100, +$("mix").value || 2400),
@@ -496,9 +504,9 @@ function renderPlan(steps, m, s, startXp, targetXp) {
     `<tr class="${cls}"><td class="l">${item}</td><td>${fmt(qty)}</td><td>${fmt(each)}</td><td>${gp(qty * each)}</td></tr>`;
   const html = steps.map((st, i) => {
     const o = st.o, n = st.n;
-    const amulets = s.chem ? Math.ceil(n * m.amuletsPP) : 0;
+    const amulets = m.amuletsPP ? Math.ceil(n * m.amuletsPP) : 0;
     const pies = st.bites ? Math.ceil(st.bites / PIE_BITES) : 0;
-    const spent = n * (o.herbPrice + o.secPrice + m.vialPrice + o.fee) + amulets * m.amuletPrice + pies * m.piePrice;
+    const spent = n * (o.herbPrice + m.vialPrice + o.fee) + Math.ceil(n * m.secShare) * o.secPrice + amulets * m.amuletPrice + pies * m.piePrice;
     const back = n * o.revenue, days = o.perDay ? n / o.perDay : Infinity;
     const sell4 = Math.floor(n * m.doses / 4);
     tot.n += n; tot.spent += spent; tot.back += back; tot.amulets += amulets; tot.pies += pies; tot.days += days;
@@ -514,9 +522,9 @@ function renderPlan(steps, m, s, startXp, targetXp) {
         <thead><tr><th class="l">Item</th><th>Qty</th><th>Each</th><th>Total</th></tr></thead>
         <tbody>
           ${row(link(o.herb), n, o.herbPrice)}
-          ${row(link(o.sec), n, o.secPrice)}
+          ${row(link(o.sec), Math.ceil(n * m.secShare), o.secPrice)}
           ${row(link("Vial of water"), n, m.vialPrice)}
-          ${amulets ? row(link("Amulet of chemistry"), amulets, m.amuletPrice) : ""}
+          ${amulets ? row(link("Amulet of chemistry", s.alch ? "Amulet of chemistry (to charge)" : "Amulet of chemistry"), amulets, m.amuletPrice) : ""}
           ${pies ? row(link("Botanical pie"), pies, m.piePrice) : ""}
           ${o.fee ? row(esc(o.feeLabel), n, o.fee) : ""}
           ${row("Sell: " + link(`${o.name}(4)`), sell4, o.p4Price, "sell")}
@@ -627,7 +635,7 @@ try {
     if (saved.unit) saved.unitFrom = saved.unitTo = saved.unit;
     for (const k of ["unitFrom", "unitTo", "from", "to", "pricing", "hours", "mix", "crystal", "crystalUnit", "divPrice"]) if (saved[k] != null) $(k).value = saved[k];
     $("share").value = Math.round((saved.share ?? 0.1) * 100); $("minvol").value = saved.minVol ?? 500;
-    $("chem").checked = !!saved.chem; $("pie").checked = !!saved.pie; $("zclean").checked = !!saved.zclean; $("degrime").checked = !!saved.degrime && !saved.zclean; $("zunf").checked = !!saved.zunf;
+    $("chem").checked = !!saved.chem && !saved.alch; $("alch").checked = !!saved.alch; $("goggles").checked = !!saved.goggles; $("pie").checked = !!saved.pie; $("zclean").checked = !!saved.zclean; $("degrime").checked = !!saved.degrime && !saved.zclean; $("zunf").checked = !!saved.zunf;
   }
 } catch {}
 
@@ -641,9 +649,11 @@ for (const id of ["from", "to"]) {
   setUnit(id, false);
 }
 // Re-calculate instantly when a toggle/setting changes (prices are cached).
+$("chem").addEventListener("change", () => { if ($("chem").checked) $("alch").checked = false; });
+$("alch").addEventListener("change", () => { if ($("alch").checked) $("chem").checked = false; });
 $("zclean").addEventListener("change", () => { if ($("zclean").checked) $("degrime").checked = false; });
 $("degrime").addEventListener("change", () => { if ($("degrime").checked) $("zclean").checked = false; });
-["pricing", "chem", "pie", "zclean", "degrime", "zunf", "hours", "share", "minvol", "mix", "crystalUnit", "divPrice"]
+["pricing", "chem", "alch", "goggles", "pie", "zclean", "degrime", "zunf", "hours", "share", "minvol", "mix", "crystalUnit", "divPrice"]
   .forEach(id => $(id).addEventListener("change", () => { if (!$("marketPanel").hidden) run(false, true); }));
 ["crystal"].forEach(id => $(id).addEventListener("input", () => {
   clearTimeout(typing); typing = setTimeout(() => run(false, true), 300);
